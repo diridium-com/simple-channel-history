@@ -11,6 +11,12 @@
 # POM (oie.dist.sha256). Everything else comes from Maven Central. The tarball
 # is cached by engine version, so it is downloaded once and reused until the
 # pinned version changes.
+#
+# The files the e2e scenarios download (the older engine an upgrade starts on,
+# earlier releases of this plugin, rbac) are cached the same way, keyed by the
+# three files that list them. Without it every e2e job downloaded each release
+# again, and every download from a release page counts toward that release's
+# download count.
 
 name: Build
 
@@ -122,6 +128,21 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # One leg fills the e2e downloads cache, so the two legs don't race to save it; the e2e jobs only restore
+      # it. prefetch.py checks each cached file against its pinned SHA-256 and downloads only what is missing.
+      - name: Cache e2e downloads
+        if: matrix.java == '17'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .e2e-downloads
+          key: e2e-downloads-${{ hashFiles('e2e/engines.txt', 'e2e/upgrade-sources.txt', 'e2e/rbac-source.txt') }}
+
+      - name: Fetch the e2e downloads
+        if: matrix.java == '17'
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 e2e/prefetch.py .e2e-downloads
+
   # Installs the zip into the released OIE engine through its own installer, the way a
   # user would, and runs the scenarios in e2e/run.py: fresh install, upgrade from each
   # release in e2e/upgrade-sources.txt, uninstall, and rbac (the release in
@@ -167,6 +188,13 @@ jobs:
           fi
           echo "${OIE_SHA256}  .oie-dist/${OIE_TARBALL}" | sha256sum -c -
 
+      # Restore only, as for .oie-dist. On a miss run.py downloads what it needs itself.
+      - name: Restore e2e downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .e2e-downloads
+          key: e2e-downloads-${{ hashFiles('e2e/engines.txt', 'e2e/upgrade-sources.txt', 'e2e/rbac-source.txt') }}
+
       - name: Download the plugin zip
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -187,7 +215,8 @@ jobs:
           fi
           relabel=()
           if [ -n "$LABEL_AS" ]; then relabel=(--label-as "$LABEL_AS"); fi
-          python3 e2e/run.py --db "$DB" --zip "${zips[0]}" --tarball ".oie-dist/$OIE_TARBALL" --work "$RUNNER_TEMP/e2e" "${relabel[@]}"
+          python3 e2e/run.py --db "$DB" --zip "${zips[0]}" --tarball ".oie-dist/$OIE_TARBALL" --work "$RUNNER_TEMP/e2e" \
+            --download-cache .e2e-downloads "${relabel[@]}"
 
       - name: Upload engine logs
         if: always()

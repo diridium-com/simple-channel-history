@@ -90,6 +90,8 @@ python3 e2e/run.py --db postgres --zip package/target/simple-channel-history-<ve
 
 `--work` must not exist yet. Each engine and its logs stay there. For a zip built for an engine that isn't published yet, use the `mc.version` tarball and add `--label-as <mc.version>`, as CI does.
 
+The scenarios download the older engine an upgrade starts on and the releases they install, each checked against the SHA-256 pinned beside it. `--download-cache <folder>` (or `E2E_DOWNLOAD_CACHE`) takes them from that folder instead, and stores anything missing there, so they are downloaded once rather than on every run. Several folders can be given, separated by `:` (`;` on Windows); a download goes into the first. CI fills its cache with `python3 e2e/prefetch.py .e2e-downloads` and keeps it between runs, because every download from a release page also counts toward that release's download count.
+
 ## Installation
 
 Install using the Extensions manager in the OIE Administrator, or manually extract
