@@ -42,4 +42,52 @@ public class RevisionInfoTableModelTest {
         String label = RevisionInfoTableModel.formatTime(System.currentTimeMillis() + 3_600_000);
         assertTrue(label, label.matches(DATE_TIME));
     }
+
+    @Test
+    public void testOneSecondIsSingular() {
+        // 1.5 seconds back: 1.0 to 1.99 with room for the run's own time.
+        assertEquals("1 second ago", RevisionInfoTableModel.formatTime(System.currentTimeMillis() - 1_500));
+    }
+
+    @Test
+    public void testJustNowIsZeroSeconds() {
+        // A time taken a moment ago is an age of zero, not a future time shown as a date. Most calls land in
+        // the same millisecond as the time taken just before them, which is the zero-elapsed case.
+        for (int i = 0; i < 2000; i++) {
+            String label = RevisionInfoTableModel.formatTime(System.currentTimeMillis());
+            assertTrue(label, label.matches("[01] seconds? ago"));
+        }
+    }
+
+    @Test
+    public void testExactlyOneHourIsADate() {
+        // An hour and a few seconds: 60 minutes, which is already a date and not "60 minutes ago".
+        String label = RevisionInfoTableModel.formatTime(System.currentTimeMillis() - 3_600_000 - 5_000);
+        assertTrue(label, label.matches(DATE_TIME));
+    }
+
+    @Test
+    public void testJustUnderAnHourIsMinutes() {
+        String label = RevisionInfoTableModel.formatTime(System.currentTimeMillis() - 59 * 60_000 - 10_000);
+        assertEquals("59 minutes ago", label);
+    }
+
+    @Test
+    public void testRowsShowRevisionUserAndAge() {
+        RevisionInfo info = new RevisionInfo();
+        info.setRevision(7);
+        info.setCommitterName("alice");
+        info.setTime(System.currentTimeMillis() - 5 * 60_000 - 10_000);
+        RevisionInfoTableModel model = new RevisionInfoTableModel(java.util.List.of(info));
+        assertEquals(1, model.getRowCount());
+        assertEquals(3, model.getColumnCount());
+        assertEquals("Revision", model.getColumnName(0));
+        assertEquals("User", model.getColumnName(1));
+        assertEquals("Date", model.getColumnName(2));
+        assertEquals("Rev 7", model.getValueAt(0, 0));
+        assertEquals("alice", model.getValueAt(0, 1));
+        assertEquals("5 minutes ago", model.getValueAt(0, 2));
+        assertSame(info, model.getRevisionAt(0));
+        assertThrows(IllegalArgumentException.class, () -> model.getValueAt(0, 3));
+    }
 }

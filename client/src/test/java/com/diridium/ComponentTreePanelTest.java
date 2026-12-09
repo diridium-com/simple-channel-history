@@ -194,6 +194,28 @@ public class ComponentTreePanelTest {
         assertEquals(1, panel.getChangedCount());
     }
 
+    @Test
+    public void testEveryCombinationOfChildChanges() {
+        ComponentTreePanel.ChangeType[] types = ComponentTreePanel.ChangeType.values();
+        // Every non-empty set of the four kinds of child: one kind alone is that kind, a mix is MODIFIED.
+        for (int mask = 1; mask < (1 << types.length); mask++) {
+            Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
+            List<String> keys = new ArrayList<>();
+            int kinds = 0;
+            ComponentTreePanel.ChangeType only = null;
+            for (int i = 0; i < types.length; i++) {
+                if ((mask & (1 << i)) != 0) {
+                    changeTypes.put("k" + i, types[i]);
+                    keys.add("k" + i);
+                    kinds++;
+                    only = types[i];
+                }
+            }
+            ComponentTreePanel.ChangeType expected = kinds == 1 ? only : ComponentTreePanel.ChangeType.MODIFIED;
+            assertEquals(changeTypes.toString(), expected, ComponentTreePanel.computeGroupChangeType(changeTypes, keys));
+        }
+    }
+
     /** Every node label in the panel's tree. */
     private static List<String> treeLabels(Container panel) {
         JTree tree = findTree(panel);
