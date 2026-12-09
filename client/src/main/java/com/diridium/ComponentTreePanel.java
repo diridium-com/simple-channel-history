@@ -452,6 +452,9 @@ public class ComponentTreePanel extends JPanel {
         public Component getTreeCellRendererComponent(JTree tree, Object value,
                 boolean sel, boolean expanded, boolean leaf, int row, boolean hasFocus) {
             super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
+            // The tree reuses this renderer for every row, and super doesn't reset the font: start each row in
+            // the tree's font, or an unchanged row drawn after a changed one stays bold.
+            setFont(tree.getFont());
 
             boolean showLabels = showLabelsCheckBox.isSelected();
 
