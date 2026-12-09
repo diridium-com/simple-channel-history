@@ -15,5 +15,6 @@ certchain.pem
 webadmin/node_modules/
 webadmin/web/plugin.js
 
-# End-to-end tests (e2e/)
+# End-to-end tests (e2e/), and CI's cache of their downloads
 __pycache__/
+.e2e-downloads/
