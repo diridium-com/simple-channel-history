@@ -32,6 +32,12 @@
         <result property="dateDeleted" column="date_deleted" javaType="java.sql.Timestamp" />
     </resultMap>
 
+    <!-- An item's ID and the date of its newest history row, for the Snapshots list. -->
+    <resultMap id="historyDateResult" type="map">
+        <result property="itemId" column="item_id" javaType="String" />
+        <result property="lastDate" column="last_date" javaType="java.sql.Timestamp" />
+    </resultMap>
+
     <!-- ========== Channel History ========== -->
 
     <insert id="insertChannelHistory" parameterType="map">
@@ -56,6 +62,12 @@
         SELECT revision
         FROM channel_history
         WHERE id = #{id} AND channel_id = #{channelId}
+    </select>
+
+    <select id="getChannelHistoryDates" resultMap="historyDateResult">
+        SELECT channel_id AS item_id, MAX(date_created) AS last_date
+        FROM channel_history
+        GROUP BY channel_id
     </select>
 
     <delete id="deleteChannelHistory" parameterType="String">
@@ -94,6 +106,12 @@
         WHERE id = #{id} AND code_template_id = #{codeTemplateId}
     </select>
 
+    <select id="getCodeTemplateHistoryDates" resultMap="historyDateResult">
+        SELECT code_template_id AS item_id, MAX(date_created) AS last_date
+        FROM code_template_history
+        GROUP BY code_template_id
+    </select>
+
     <delete id="deleteCodeTemplateHistory" parameterType="String">
         DELETE FROM code_template_history
         WHERE code_template_id = #{value}
@@ -102,6 +120,103 @@
     <delete id="pruneCodeTemplateHistory" parameterType="map">
         DELETE FROM code_template_history
         WHERE code_template_id = #{codeTemplateId} AND id &lt; #{id}
+    </delete>
+
+    <!-- ========== Snapshots ==========
+         A snapshot copies the item's XML from the engine's own CHANNEL or CODE_TEMPLATE table into the history
+         table, in the database. An item is up to date when its history already has a row with its current revision:
+         every save raises the revision and writes a row. The engine's tables are written in upper case, as the
+         engine creates them, since MySQL table names are case-sensitive on Linux. HistorySnapshots runs these in
+         one transaction per chunk of IDs, holding the engine controller's lock. -->
+
+    <resultMap id="snapshotItemResult" type="map">
+        <result property="id" column="item_id" javaType="String" />
+        <result property="name" column="item_name" javaType="String" />
+    </resultMap>
+
+    <select id="getAllChannelNames" resultMap="snapshotItemResult">
+        SELECT c.ID AS item_id, c.NAME AS item_name
+        FROM CHANNEL c
+    </select>
+
+    <select id="getChannelNames" parameterType="map" resultMap="snapshotItemResult">
+        SELECT c.ID AS item_id, c.NAME AS item_name
+        FROM CHANNEL c
+        WHERE c.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="getUpToDateChannelIds" parameterType="map" resultType="String">
+        SELECT c.ID
+        FROM CHANNEL c
+        WHERE c.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+        AND EXISTS (SELECT 1 FROM channel_history h WHERE h.channel_id = c.ID AND h.revision = c.REVISION)
+    </select>
+
+    <insert id="copyChannelsToHistory" parameterType="map">
+        INSERT INTO channel_history (revision, channel_id, user_id, date_created, channel)
+        SELECT c.REVISION, c.ID, #{userId}, #{dateCreated}, c.CHANNEL
+        FROM CHANNEL c
+        WHERE c.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </insert>
+
+    <select id="getAllCodeTemplateNames" resultMap="snapshotItemResult">
+        SELECT t.ID AS item_id, t.NAME AS item_name
+        FROM CODE_TEMPLATE t
+    </select>
+
+    <select id="getCodeTemplateNames" parameterType="map" resultMap="snapshotItemResult">
+        SELECT t.ID AS item_id, t.NAME AS item_name
+        FROM CODE_TEMPLATE t
+        WHERE t.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="getUpToDateCodeTemplateIds" parameterType="map" resultType="String">
+        SELECT t.ID
+        FROM CODE_TEMPLATE t
+        WHERE t.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+        AND EXISTS (SELECT 1 FROM code_template_history h WHERE h.code_template_id = t.ID AND h.revision = t.REVISION)
+    </select>
+
+    <insert id="copyCodeTemplatesToHistory" parameterType="map">
+        INSERT INTO code_template_history (revision, code_template_id, user_id, date_created, code_template)
+        SELECT t.REVISION, t.ID, #{userId}, #{dateCreated}, t.CODE_TEMPLATE
+        FROM CODE_TEMPLATE t
+        WHERE t.ID IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </insert>
+
+    <!-- ========== Prune ==========
+         A prune reads the keys of the given items' history rows (no XML), HistoryPruner and PruneRules work out in
+         Java which rows the rule deletes, and the deletes go by row ID. Letting the database pick the rows with a
+         subquery per row took 717 seconds for one channel with 2,001 rows on Derby; this takes about a second (see
+         design-notes.md, "Prune by rule"). -->
+
+    <resultMap id="pruneRowResult" type="map">
+        <result property="id" column="id" javaType="Long" />
+        <result property="itemId" column="item_id" javaType="String" />
+        <result property="revision" column="revision" javaType="Integer" />
+        <result property="dateCreated" column="date_created" javaType="java.sql.Timestamp" />
+    </resultMap>
+
+    <select id="getChannelPruneRows" parameterType="map" resultMap="pruneRowResult">
+        SELECT id, channel_id AS item_id, revision, date_created
+        FROM channel_history
+        WHERE channel_id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <delete id="deleteChannelHistoryRows" parameterType="map">
+        DELETE FROM channel_history
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <select id="getCodeTemplatePruneRows" parameterType="map" resultMap="pruneRowResult">
+        SELECT id, code_template_id AS item_id, revision, date_created
+        FROM code_template_history
+        WHERE code_template_id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <delete id="deleteCodeTemplateHistoryRows" parameterType="map">
+        DELETE FROM code_template_history
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 
     <!-- ========== Deleted Channels ========== -->
@@ -134,6 +249,17 @@
         WHERE id = #{value}
     </delete>
 
+    <select id="getDeletedChannelsByIds" parameterType="map" resultMap="deletedChannelResult">
+        SELECT id, channel_id, name, user_id, date_deleted
+        FROM deleted_channel
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <delete id="purgeDeletedChannels" parameterType="map">
+        DELETE FROM deleted_channel
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
     <!-- ========== Deleted Code Templates ========== -->
 
     <insert id="insertDeletedCodeTemplate" parameterType="map">
@@ -162,6 +288,17 @@
     <delete id="purgeDeletedCodeTemplate" parameterType="Long">
         DELETE FROM deleted_code_template
         WHERE id = #{value}
+    </delete>
+
+    <select id="getDeletedCodeTemplatesByIds" parameterType="map" resultMap="deletedCodeTemplateResult">
+        SELECT id, code_template_id, name, user_id, date_deleted
+        FROM deleted_code_template
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <delete id="purgeDeletedCodeTemplates" parameterType="map">
+        DELETE FROM deleted_code_template
+        WHERE id IN <foreach item="id" collection="ids" open="(" separator="," close=")">#{id}</foreach>
     </delete>
 
 </mapper>

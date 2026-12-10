@@ -10,7 +10,7 @@
 
 const EXT = '/extensions/simple-channel-history';
 
-/* ---- REST client (the 14 servlet endpoints) -------------------------------- */
+/* ---- REST client (the plugin servlet's endpoints) -------------------------------- */
 
 export function makeApi(api) {
     // Prune and purge results go through the host's normal parsing, which unwraps the engine's
@@ -19,6 +19,15 @@ export function makeApi(api) {
     // uses the full class name.
     const list = (v) => api.asList(v, 'com.diridium.RevisionInfo');
     const dlist = (v) => api.asList(v, 'com.diridium.DeletedItemInfo');
+    const ilist = (v) => api.asList(v, 'com.diridium.HistoryItemInfo');
+    // Sends the IDs as XML, <set><string>ID</string>...</set>: post() sends a string body as is, with
+    // the contentType given (its default is application/json). No time limit, as the web client's own
+    // deploy has none: a snapshot of a large engine runs until the engine finishes it.
+    const snapshot = async (path, ids, includeUnchanged) => normalizeSnapshotResult(await api.post(`${EXT}/${path}`,
+        idSetXml(ids), { params: { includeUnchanged: includeUnchanged ? 'true' : 'false' }, contentType: 'application/xml', timeoutMs: null }));
+    // A prune sends the rule as query parameters, and 'keep' or 'before' only for the rule that uses it.
+    const prune = async (path, ids, rule) => normalizePruneResult(await api.post(`${EXT}/${path}`, idSetXml(ids),
+        { params: pruneParams(rule), contentType: 'application/xml', timeoutMs: null }));
     return {
         // Channels
         getHistory: async (channelId) => list(await api.get(`${EXT}/history`, { channelId })),
@@ -37,8 +46,75 @@ export function makeApi(api) {
         // Deleted code templates
         getDeletedCodeTemplates: async () => dlist(await api.get(`${EXT}/deletedCodeTemplates`)),
         getDeletedCodeTemplateContent: (id) => api.getXml(`${EXT}/deletedCodeTemplateContent`, { id }),
-        purgeDeletedCodeTemplate: (id) => api.post(`${EXT}/purgeDeletedCodeTemplate`, null, { params: { id } })
+        purgeDeletedCodeTemplate: (id) => api.post(`${EXT}/purgeDeletedCodeTemplate`, null, { params: { id } }),
+        // Snapshots
+        getChannelSnapshotList: async () => ilist(await api.get(`${EXT}/channelSnapshotList`)),
+        getCodeTemplateSnapshotList: async () => ilist(await api.get(`${EXT}/codeTemplateSnapshotList`)),
+        snapshotChannels: (ids, includeUnchanged) => snapshot('snapshotChannels', ids, includeUnchanged),
+        snapshotCodeTemplates: (ids, includeUnchanged) => snapshot('snapshotCodeTemplates', ids, includeUnchanged),
+        // Prune: rule is 'keepRevisions' (with keep) or 'olderThan' (with before, in milliseconds since 1970).
+        pruneChannelsPreview: (ids, rule) => prune('pruneChannelsPreview', ids, rule),
+        pruneChannels: (ids, rule) => prune('pruneChannels', ids, rule),
+        pruneCodeTemplatesPreview: (ids, rule) => prune('pruneCodeTemplatesPreview', ids, rule),
+        pruneCodeTemplates: (ids, rule) => prune('pruneCodeTemplates', ids, rule),
+        // Purging several deleted items: the snapshot row IDs, answered with the number purged.
+        purgeDeletedChannels: (ids) => api.post(`${EXT}/purgeDeletedChannels`, idSetXml(ids, 'long'), { contentType: 'application/xml' }),
+        purgeDeletedCodeTemplates: (ids) => api.post(`${EXT}/purgeDeletedCodeTemplates`, idSetXml(ids, 'long'), { contentType: 'application/xml' })
     };
+}
+
+function xmlEscape(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+// The element is <string> for channel and code template IDs, <long> for deleted-item row IDs.
+export function idSetXml(ids, element = 'string') {
+    return `<set>${[...ids].map((id) => `<${element}>${xmlEscape(id)}</${element}>`).join('')}</set>`;
+}
+
+// rule is { kind: 'keepRevisions', keep: 10 } or { kind: 'olderThan', before: <ms since 1970> }.
+export function pruneParams(rule) {
+    return rule.kind === 'keepRevisions' ? { rule: 'keepRevisions', keep: String(rule.keep) }
+        : { rule: 'olderThan', before: String(rule.before) };
+}
+
+// Same shapes as normalizeSnapshotResult handles. Returns { rows, items, failed: [] }.
+export function normalizePruneResult(raw) {
+    let r = raw;
+    if (r && typeof r === 'object' && r['com.diridium.PruneResult']) r = r['com.diridium.PruneResult'];
+    r = r || {};
+    let failed = r.failed;
+    if (failed && typeof failed === 'object' && !Array.isArray(failed)) failed = failed.string;
+    if (failed == null || failed === '') failed = [];
+    else if (!Array.isArray(failed)) failed = [failed];
+    return { rows: Number(r.rows) || 0, items: Number(r.items) || 0, failed: failed.map(String) };
+}
+
+// A request that failed as a whole, as one short reason: a refused permission (HTTP 403) in words,
+// anything else as its message.
+export function describeFailure(e) {
+    if (e && e.status === 403) return 'You are not authorized.';
+    return (e && e.message) || 'unknown error';
+}
+
+// The toast after purging several deleted items: purged of requested.
+export function purgedText(purged, requested) {
+    return purged < requested
+        ? `${purged} of ${requested} snapshots purged. The others were already purged.`
+        : `Purged ${purged} snapshots.`;
+}
+
+// The engine's JSON for a SnapshotResult may arrive wrapped in its class name, and its failed list as
+// an array, a bare string (one element), or { string: [...] | "..." }. Returns { snapshotted, unchanged, failed: [] }.
+export function normalizeSnapshotResult(raw) {
+    let r = raw;
+    if (r && typeof r === 'object' && r['com.diridium.SnapshotResult']) r = r['com.diridium.SnapshotResult'];
+    r = r || {};
+    let failed = r.failed;
+    if (failed && typeof failed === 'object' && !Array.isArray(failed)) failed = failed.string;
+    if (failed == null || failed === '') failed = [];
+    else if (!Array.isArray(failed)) failed = [failed];
+    return { snapshotted: Number(r.snapshotted) || 0, unchanged: Number(r.unchanged) || 0, failed: failed.map(String) };
 }
 
 /* ---- what the user's role allows (ChannelHistoryTasks, 1:1) ---------------- */
@@ -53,10 +129,14 @@ export const TASKS = {
     VIEW_DELETED_CHANNELS: 'doViewDeletedChannels',
     REVERT_CODE_TEMPLATE: 'doRevertCodeTemplate',
     PRUNE_CODE_TEMPLATE_HISTORY: 'doPruneCodeTemplateHistory',
-    VIEW_DELETED_CODE_TEMPLATES: 'doViewDeletedCodeTemplates'
+    VIEW_DELETED_CODE_TEMPLATES: 'doViewDeletedCodeTemplates',
+    SNAPSHOT_CHANNELS: 'doSnapshotChannels',
+    SNAPSHOT_CODE_TEMPLATES: 'doSnapshotCodeTemplates',
+    PRUNE_HISTORY: 'doPruneHistory'
 };
-// The Deleted Items tab. The host names its task group after it, settings_<tab>.
-export const DELETED_ITEMS_TAB = 'Channel History: Deleted Items';
+// The settings tab, holding the Deleted Items, Snapshots and Prune sub-tabs. The host names its task group
+// after it, settings_<tab>.
+export const SETTINGS_TAB = 'Channel History';
 
 export function allows(platform, task) {
     if (typeof platform.checkTask !== 'function') return true;

@@ -16,8 +16,9 @@ Running OIE 4.6.0? Use [simple-channel-history 2.8.1](https://github.com/diridiu
 - Side-by-side diff viewer with word-level inline highlighting
 - Color-coded change indicators (added, removed, modified, unchanged)
 - Revert to any previous version
-- Prune older versions to manage storage
+- Prune older versions, one item at a time or many at once by a rule
 - Deleted items tracking: automatically saves a final XML snapshot when channels or code templates are deleted
+- Snapshots: save the current version of chosen channels and code templates to their history
 - Database-backed storage (history travels with database backups)
 - **Runs in both administrators**: the classic Swing Administrator and the OIE web administrator, with full feature parity
 
@@ -26,7 +27,7 @@ Running OIE 4.6.0? Use [simple-channel-history 2.8.1](https://github.com/diridiu
 The extension ships a web administrator UI in `webadmin/` (built to `webadmin/web/plugin.js` by the Maven build and packaged into the extension zip). Once installed, the OIE web admin discovers it automatically and adds:
 
 - a **View History** action on the Channels view (right-click a channel, or the Channel Tasks pane) and on the Code Templates tree, and
-- a **Channel History: Deleted Items** tab under Settings.
+- a **Channel History** tab under Settings, with **Deleted Items**, **Snapshots** and **Prune**.
 
 The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, change detection, and reorder detection run in the browser (the engine servlet is unchanged and serves the same raw revision XML to both UIs). Requires OIE web administrator 4.6+ (which provides the `registerChannelAction` / `registerCodeTemplateAction` extension points and `createDiffEditor`).
 
@@ -99,6 +100,10 @@ to the `extensions` directory. A restart is required after installation.
 
 The plugin will create the necessary database tables on first startup.
 
+History starts with the first save after the plugin is installed. Channels and code templates that already
+exist have no history, so their first change can't be compared or reverted. Right after installing, open **Settings > Channel History > Snapshots**, click **Select All**, then
+**Snapshot**.
+
 ## Usage
 
 ### Viewing History
@@ -116,9 +121,28 @@ The plugin will create the necessary database tables on first startup.
 Reverting a channel restores it as saved in that revision: connectors, scripts, filters, transformers, and channel properties such as initial state and message storage. Its enabled or disabled state, message pruning settings and tags stay as they are now.
 
 ### Pruning
+To prune one item:
 - Select a version in the history table
 - Right-click and select "Prune older revisions"
 - All versions older than the selected version will be deleted
+
+To prune many items by a rule:
+- Open **Settings > Channel History > Prune**. It lists the same channels and code templates as Snapshots
+- Select the items and pick a rule: **Keep the newest N revisions**, or **Delete revisions older than** a date
+- Click **Prune**. The rows the rule removes are counted first, and nothing is deleted until you confirm
+
+N counts revision numbers, and several snapshot rows of the same revision count as one. Neither rule deletes an item's newest history row. With [Role-Based Access Control](https://github.com/diridium-com/role-based-access-control) installed, the Prune tab needs the **Prune History** permission, which the plugin adds. The lists in the tab also need manage channels or manage code templates.
+
+### Snapshots
+- Open **Settings > Channel History > Snapshots**. It lists every channel and code template with the date of its newest history row, or "None"
+- Select the items (Ctrl/Cmd-click, or **Select All**) and click **Snapshot**
+- An item whose history already has a row for its current revision is skipped as unchanged, unless **Include unchanged items** is ticked
+
+A snapshot copies the item's XML from the engine's own table into its history, and the row records the user who clicked Snapshot. A snapshot of an unchanged item repeats the revision number of the row before it, and the history list shows it as, for example, "Rev 5 (snapshot)".
+
+### Deleted items
+- Open **Settings > Channel History > Deleted Items** to view, compare, download or purge the snapshot saved when a channel or code template was deleted
+- Select several rows to purge them together
 
 ## Design notes
 

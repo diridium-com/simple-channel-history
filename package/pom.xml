@@ -72,6 +72,14 @@
                         <goals><goal>npm</goal></goals>
                         <configuration><arguments>run build</arguments></configuration>
                     </execution>
+                    <execution>
+                        <!-- The web administrator's text and parsing helpers: webadmin/test, run with Node's built-in
+                             test runner, so CI runs them with the rest of the build. -->
+                        <id>npm-test-webadmin</id>
+                        <phase>test</phase>
+                        <goals><goal>npm</goal></goals>
+                        <configuration><arguments>test</arguments></configuration>
+                    </execution>
                 </executions>
             </plugin>
             <plugin>

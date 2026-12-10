@@ -1,18 +1,18 @@
 /*
- * "Channel History: Deleted Items" settings tab — the web port of
- * DeletedItemsSettingsPanel. Lists the final XML snapshots captured when a
+ * The "Deleted Items" sub-tab of the Channel History settings tab — the web port of
+ * the Swing Deleted Items panel. Lists the final XML snapshots captured when a
  * channel or code template was deleted, with a Show filter (All / Channels /
  * Code Templates), a live name search, and per-selection actions: View XML,
- * Show Diff (two same-type items), Download XML, and Purge.
+ * Show Diff (two same-type items), Download XML, and Purge (one or several rows).
  */
 
-import { makeApi, formatDateTime, allows, TASKS, DELETED_ITEMS_TAB } from './schi-core.js';
+import { makeApi, formatDateTime, allows, purgedText, describeFailure, TASKS } from './schi-core.js';
 import { openView, openDiff } from './diff-window.js';
 
 const TYPE_CHANNEL = 'Channel';
 const TYPE_CODE_TEMPLATE = 'Code Template';
 
-export function registerDeletedItems(platform) {
+export function createDeletedItemsPanel(platform) {
     const React = platform.React;
     const { toast, confirmDialog, saveFile, taskButton } = platform.ui;
     const api = makeApi(platform.api);
@@ -24,7 +24,7 @@ export function registerDeletedItems(platform) {
     // Channel and code template snapshots are numbered separately, both from 1, so a row is its type plus its number.
     const keyOf = (item) => `${item.type}:${item.id}`;
 
-    function DeletedItemsPanel({ setTasks }) {
+    return function DeletedItemsPanel({ setTasks, onBusy }) {
         const [items, setItems] = React.useState([]);
         const [loading, setLoading] = React.useState(true);
         const [errors, setErrors] = React.useState([]);
@@ -32,6 +32,10 @@ export function registerDeletedItems(platform) {
         const [search, setSearch] = React.useState('');
         const [selected, setSelected] = React.useState(() => new Set());
         const [sort, setSort] = React.useState({ key: 'dateDeleted', dir: -1 });
+        const [purging, setPurging] = React.useState(false);
+
+        // Tells the tab to keep the sub-tab buttons disabled while a purge runs.
+        React.useEffect(() => { onBusy(purging); }, [purging]);
 
         const load = React.useCallback(async () => {
             setLoading(true);
@@ -124,11 +128,41 @@ export function registerDeletedItems(platform) {
                 .catch((e) => toast(e.message || 'Download failed.', 'error'));
         }
 
+        async function purgeMany(chosen) {
+            const ok = await confirmDialog('Confirm Purge',
+                `Permanently delete ${chosen.length} snapshots?\nThis cannot be undone.`,
+                { danger: true, okLabel: 'Purge' });
+            if (!ok) return;
+            setPurging(true);
+            try {
+                // One request per type, with the snapshot row IDs.
+                const jobs = [
+                    [TYPE_CHANNEL, (ids) => api.purgeDeletedChannels(ids)],
+                    [TYPE_CODE_TEMPLATE, (ids) => api.purgeDeletedCodeTemplates(ids)]
+                ];
+                let purged = 0;
+                const failed = [];
+                for (const [type, send] of jobs) {
+                    const ids = chosen.filter((i) => i.type === type).map((i) => i.id);
+                    if (!ids.length) continue;
+                    try {
+                        purged += Number(await send(ids)) || 0;
+                    } catch (e) { failed.push(`${type === TYPE_CHANNEL ? 'Channels' : 'Code templates'}: ${describeFailure(e)}`); }
+                }
+                if (failed.length) toast(`${purged} purged. ${failed.join(' ')}`, 'error');
+                else toast(purgedText(purged, chosen.length), purged < chosen.length ? 'info' : 'success');
+            } finally {
+                setPurging(false);
+            }
+            load();
+        }
+
         async function purge(item) {
             const ok = await confirmDialog('Confirm Purge',
                 `Permanently delete the snapshot for "${item.name}"?\nThis action cannot be undone.`,
                 { danger: true, okLabel: 'Purge' });
             if (!ok) return;
+            setPurging(true);
             try {
                 const res = item.type === TYPE_CHANNEL
                     ? await api.purgeDeletedChannel(item.id)
@@ -138,6 +172,7 @@ export function registerDeletedItems(platform) {
                 else toast(`Purged the snapshot for "${item.name}".`, 'success');
                 load();
             } catch (e) { toast(e.message || 'Purge failed.', 'error'); }
+            setPurging(false);
         }
 
         const sortArrow = (key) => (sort.key === key ? (sort.dir > 0 ? ' ▲' : ' ▼') : '');
@@ -151,7 +186,7 @@ export function registerDeletedItems(platform) {
             <div className="p-4" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minHeight: 0 }}>
                 <div className="text-text-dim" style={{ fontSize: 12 }}>
                     Final XML snapshots captured when a channel or code template was deleted. Select one to view,
-                    download, or purge it; select two of the same type to compare them.
+                    download, or purge it; select two of the same type to compare them; select several to purge them together.
                 </div>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                     <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
@@ -207,15 +242,13 @@ export function registerDeletedItems(platform) {
                 )}
 
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                    <button className="btn" disabled={!one} onClick={() => one && viewXml(one)}>View XML</button>
-                    <button className="btn" disabled={!sameTypePair} onClick={() => showDiff()}>Show Diff</button>
-                    <button className="btn" disabled={!one} onClick={() => one && downloadXml(one)}>Download XML</button>
-                    <button className="btn btn-danger" disabled={!one} onClick={() => one && purge(one)}>Purge</button>
+                    <button className="btn" disabled={purging || !one} onClick={() => one && viewXml(one)}>View XML</button>
+                    <button className="btn" disabled={purging || !sameTypePair} onClick={() => showDiff()}>Show Diff</button>
+                    <button className="btn" disabled={purging || !one} onClick={() => one && downloadXml(one)}>Download XML</button>
+                    <button className="btn btn-danger" disabled={purging || selectedItems.length === 0}
+                        onClick={() => (one ? purge(one) : purgeMany(selectedItems))}>Purge</button>
                 </div>
             </div>
         );
-    }
-
-    // The label is also the tab's task group, which the server registers with a permission.
-    platform.registerSettingsPanel({ label: DELETED_ITEMS_TAB, component: DeletedItemsPanel });
+    };
 }

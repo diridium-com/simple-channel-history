@@ -29,9 +29,24 @@ public final class ChannelHistoryTasks {
     public static final String REVERT_CODE_TEMPLATE = "doRevertCodeTemplate";
     public static final String PRUNE_CODE_TEMPLATE_HISTORY = "doPruneCodeTemplateHistory";
     public static final String VIEW_DELETED_CODE_TEMPLATES = "doViewDeletedCodeTemplates";
+    public static final String SNAPSHOT_CHANNELS = "doSnapshotChannels";
+    public static final String SNAPSHOT_CODE_TEMPLATES = "doSnapshotCodeTemplates";
+    public static final String PRUNE_HISTORY = "doPruneHistory";
 
-    /** The Deleted Items settings tab. The Administrators name its task group after it. */
-    public static final String DELETED_ITEMS_TAB = "Channel History: Deleted Items";
+    /**
+     * The plugin's own permission for the Prune sub-tab and its endpoints, for channels and code templates. Unlike
+     * the others it is not one of the engine's: an authorization plugin such as Role-Based Access Control offers it
+     * as a permission of its own, as the Data Pruner's "View Settings" is.
+     */
+    public static final String PRUNE_HISTORY_PERMISSION = "Prune History";
+
+    /**
+     * The plugin's settings tab, which holds the Deleted Items, Snapshots and Prune sub-tabs. The Administrators
+     * name its task group after it. Until 2.10.0 the tab held only deleted items and was named
+     * "Channel History: Deleted Items"; rbac roles store permissions, not task names, so the rename
+     * changes no role.
+     */
+    public static final String SETTINGS_TAB = "Channel History";
 
     private static final Map<String, String> PERMISSIONS = new LinkedHashMap<>();
 
@@ -42,11 +57,14 @@ public final class ChannelHistoryTasks {
         add(GROUP, REVERT_CODE_TEMPLATE, Permissions.CODE_TEMPLATES_MANAGE);
         add(GROUP, PRUNE_CODE_TEMPLATE_HISTORY, Permissions.CODE_TEMPLATES_MANAGE);
         add(GROUP, VIEW_DELETED_CODE_TEMPLATES, Permissions.CODE_TEMPLATES_MANAGE);
-        // The tab shows both lists, and a task has one permission, so any user who can see channels gets
-        // the tab and it loads the lists their role allows. Without its own entry, rbac 1.1.3 requires the
-        // Data Pruner's View Settings: the Data Pruner registers that for the bare refresh task every
-        // settings tab shares.
-        add(TaskConstants.SETTINGS_KEY_PREFIX + DELETED_ITEMS_TAB, TaskConstants.SETTINGS_REFRESH, Permissions.CHANNELS_VIEW);
+        add(GROUP, SNAPSHOT_CHANNELS, Permissions.CHANNELS_MANAGE);
+        add(GROUP, SNAPSHOT_CODE_TEMPLATES, Permissions.CODE_TEMPLATES_MANAGE);
+        add(GROUP, PRUNE_HISTORY, PRUNE_HISTORY_PERMISSION);
+        // The tab holds channel and code template lists, and a task has one permission, so any user who can
+        // see channels gets the tab, and it shows the sub-tabs and lists their role allows. Without its own
+        // entry, rbac 1.1.3 requires the Data Pruner's View Settings: the Data Pruner registers that for the
+        // bare refresh task every settings tab shares.
+        add(TaskConstants.SETTINGS_KEY_PREFIX + SETTINGS_TAB, TaskConstants.SETTINGS_REFRESH, Permissions.CHANNELS_VIEW);
     }
 
     private ChannelHistoryTasks() {

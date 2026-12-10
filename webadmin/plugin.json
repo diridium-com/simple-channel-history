@@ -3,7 +3,7 @@
     "name": "Simple Channel History",
     "version": "${project.version}",
     "author": "Diridium Technologies Inc.",
-    "description": "Version history for channels and code templates: a 'View History' action on each, with a decomposed component diff (side-by-side), revert, and prune, plus a Deleted Items settings tab. Web administrator UI for the simple-channel-history engine plugin.",
+    "description": "Version history for channels and code templates: a 'View History' action on each, with a decomposed component diff (side-by-side), revert, and prune, plus a Channel History settings tab with Deleted Items, Snapshots and Prune. Web administrator UI for the simple-channel-history engine plugin.",
     "oie": { "apiMin": "4.6" },
     "client": { "entry": "web/plugin.js" }
 }

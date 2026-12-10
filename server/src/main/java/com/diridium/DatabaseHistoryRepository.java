@@ -101,6 +101,7 @@ public class DatabaseHistoryRepository {
             throw new RuntimeException(e);
         }
 
+        HistorySnapshots.markSnapshots(history);
         return history;
     }
 
@@ -200,6 +201,7 @@ public class DatabaseHistoryRepository {
             throw new RuntimeException(e);
         }
 
+        HistorySnapshots.markSnapshots(history);
         return history;
     }
 
