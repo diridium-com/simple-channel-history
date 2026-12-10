@@ -21,7 +21,6 @@ import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextField;
@@ -35,17 +34,17 @@ import org.jdesktop.swingx.decorator.HighlighterFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.mirth.connect.client.ui.AbstractSettingsPanel;
 import com.mirth.connect.client.ui.PlatformUI;
 import com.mirth.connect.client.ui.UIConstants;
 import com.mirth.connect.client.ui.components.MirthTable;
 
 /**
- * Settings panel for viewing and managing deleted channel/code template snapshots.
+ * The Channel History settings tab's Deleted Items sub-tab: viewing and managing deleted channel/code template
+ * snapshots.
  */
-public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
+public class DeletedItemsPanel extends JPanel {
 
-    private static final Logger log = LoggerFactory.getLogger(DeletedItemsSettingsPanel.class);
+    private static final Logger log = LoggerFactory.getLogger(DeletedItemsPanel.class);
 
     private static final String[] COLUMN_NAMES = {"Type", "Name", "Item ID", "Deleted By", "Date Deleted"};
 
@@ -65,11 +64,11 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
     private JTextField searchField;
     private JButton btnPurge;
     private JLabel failureLabel;
+    private boolean purging;
 
     private static final Color FAILURE_COLOR = new Color(176, 0, 32);
 
-    public DeletedItemsSettingsPanel(String tabName) {
-        super(tabName);
+    public DeletedItemsPanel() {
         AllowedTypes.register();
         initComponents();
     }
@@ -163,8 +162,7 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
         return servlet;
     }
 
-    @Override
-    public void doRefresh() {
+    public void refresh() {
         // A list that fails to load is said so on the panel, rather than shown as an empty list. A list the
         // user's role doesn't cover isn't requested at all.
         List<String> failures = new ArrayList<>();
@@ -254,17 +252,17 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
         btnPurge.setEnabled(false);
     }
 
-    @Override
-    public boolean doSave() {
-        // Nothing to configure — this panel is read-only
-        return true;
+    /** While a purge request runs, the actions on the selection are off, so a second click can't send a second one. */
+    private void setPurging(boolean purging) {
+        this.purging = purging;
+        updateButtonStates();
     }
 
     private void updateButtonStates() {
         int count = table.getSelectedRowCount();
-        btnViewXml.setEnabled(count == 1);
-        btnDownload.setEnabled(count == 1);
-        btnPurge.setEnabled(count == 1);
+        btnViewXml.setEnabled(!purging && count == 1);
+        btnDownload.setEnabled(!purging && count == 1);
+        btnPurge.setEnabled(!purging && count >= 1);
 
         // Diff enabled when exactly 2 rows selected with the same type
         boolean canDiff = false;
@@ -274,7 +272,7 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
             DeletedItemInfo b = model.getItemAt(table.convertRowIndexToModel(rows[1]));
             canDiff = a.getType().equals(b.getType());
         }
-        btnDiff.setEnabled(canDiff);
+        btnDiff.setEnabled(!purging && canDiff);
     }
 
     private void showDiff() {
@@ -406,33 +404,11 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
     }
 
     private void purge() {
-        int row = table.getSelectedRow();
-        if (row < 0) return;
-
-        DeletedItemInfo info = model.getItemAt(table.convertRowIndexToModel(row));
-        int confirm = JOptionPane.showConfirmDialog(this,
-                "Permanently delete the snapshot for \"" + info.getName() + "\"?\nThis action cannot be undone.",
-                "Confirm Purge",
-                JOptionPane.YES_NO_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-
-        if (confirm != JOptionPane.YES_OPTION) return;
-
-        ChannelHistoryServletInterface svc = getServlet();
-        if (svc == null) return;
-
-        try {
-            boolean purged = DeletedItemInfo.TYPE_CHANNEL.equals(info.getType())
-                    ? svc.purgeDeletedChannel(info.getId())
-                    : svc.purgeDeletedCodeTemplate(info.getId());
-            if (!purged) {
-                // Nothing was purged: someone else purged it first.
-                PlatformUI.MIRTH_FRAME.alertInformation(this, "The snapshot for \"" + info.getName() + "\" was already purged.");
-            }
-            doRefresh();
-        } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to purge this snapshot.");
+        List<DeletedItemInfo> selected = new ArrayList<>();
+        for (int row : table.getSelectedRows()) {
+            selected.add(model.getItemAt(table.convertRowIndexToModel(row)));
         }
+        new DeletedItemPurger(this, this::getServlet, this::refresh, this::setPurging).purge(selected);
     }
 
     // ========== Table Model ==========

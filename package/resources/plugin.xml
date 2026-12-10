@@ -21,7 +21,7 @@
     <clientClasses>
         <string>com.diridium.ChannelHistoryPlugin</string>
         <string>com.diridium.CodeTemplateHistoryPlugin</string>
-        <string>com.diridium.DeletedItemsSettingsPanelPlugin</string>
+        <string>com.diridium.ChannelHistorySettingsPanelPlugin</string>
     </clientClasses>
 
     <migratorClass>com.diridium.HistoryMigrator</migratorClass>

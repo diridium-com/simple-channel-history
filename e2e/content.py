@@ -349,15 +349,102 @@ def purge_status(api, kind, row_id):
 
 def plugin_events(api, limit=100):
     """The plugin's own entries in the engine's event log, newest first: each one's attributes plus
-    'userId' and 'ipAddress'."""
+    'userId', 'ipAddress' and 'outcome' (SUCCESS or FAILURE)."""
     events = []
     for event in api.xml("GET", "/events", query={"limit": limit}):
         if event.findtext("name") != "Simple Channel History":
             continue
         fields = {entry[0].text: entry[1].text for entry in event.iter("entry")}
-        fields.update(id=int(event.findtext("id")), userId=event.findtext("userId"), ipAddress=event.findtext("ipAddress"))
+        fields.update(id=int(event.findtext("id")), userId=event.findtext("userId"), ipAddress=event.findtext("ipAddress"),
+                      outcome=event.findtext("outcome"))
         events.append(fields)
     return sorted(events, key=lambda e: e["id"], reverse=True)
+
+
+# ---------- snapshots
+
+def snapshot_list(api, kind):
+    """The Snapshots list without raising on an error status. Returns (HTTP status, rows or None)."""
+    path = "/channelSnapshotList" if kind == "channel" else "/codeTemplateSnapshotList"
+    status, text = api.request("GET", EXT + path)
+    return status, (_rows(ET.fromstring(text)) if status == 200 and text.strip() else None)
+
+
+def snapshot(api, kind, ids, include_unchanged):
+    """A snapshot request as the web administrator sends it: the IDs as an XML set, the result read as JSON
+    (normalizeSnapshotResult in webadmin/web/schi-core.js). Returns (HTTP status, {"snapshotted", "unchanged",
+    "failed"} or None, the response text)."""
+    path = "/snapshotChannels" if kind == "channel" else "/snapshotCodeTemplates"
+    body = "<set>" + "".join(f"<string>{i}</string>" for i in ids) + "</set>"
+    status, text = api.request("POST", EXT + path, body, content_type="application/xml", accept="application/json",
+                               query={"includeUnchanged": "true" if include_unchanged else "false"})
+    if status != 200:
+        return status, None, text
+    data = json.loads(text)
+    data = data.get("com.diridium.SnapshotResult", data)
+    failed = data.get("failed")
+    if isinstance(failed, dict):
+        failed = failed.get("string")
+    if failed in (None, ""):
+        failed = []
+    elif not isinstance(failed, list):
+        failed = [failed]
+    return status, {"snapshotted": int(data.get("snapshotted", 0)), "unchanged": int(data.get("unchanged", 0)),
+                    "failed": [str(f) for f in failed]}, text
+
+
+# ---------- prune and purging several deleted items
+
+def prune_request(api, kind, ids, rule, keep=None, before=None, preview=False):
+    """A prune or its preview as the web administrator sends it: the IDs as an XML set, the rule as query
+    parameters, the result read as JSON (normalizePruneResult in webadmin/web/schi-core.js). Returns (HTTP status,
+    {"rows", "items", "failed"} or None, the response text)."""
+    path = {("channel", False): "/pruneChannels", ("channel", True): "/pruneChannelsPreview",
+            ("template", False): "/pruneCodeTemplates", ("template", True): "/pruneCodeTemplatesPreview"}[(kind, preview)]
+    query = {"rule": rule}
+    if keep is not None:
+        query["keep"] = keep
+    if before is not None:
+        query["before"] = before
+    body = "<set>" + "".join(f"<string>{i}</string>" for i in ids) + "</set>"
+    status, text = api.request("POST", EXT + path, body, content_type="application/xml", accept="application/json",
+                               query=query)
+    if status != 200:
+        return status, None, text
+    data = json.loads(text)
+    data = data.get("com.diridium.PruneResult", data)
+    failed = data.get("failed")
+    if isinstance(failed, dict):
+        failed = failed.get("string")
+    if failed in (None, ""):
+        failed = []
+    elif not isinstance(failed, list):
+        failed = [failed]
+    return status, {"rows": int(data.get("rows", 0)), "items": int(data.get("items", 0)),
+                    "failed": [str(f) for f in failed]}, text
+
+
+def purge_many(api, kind, row_ids):
+    """Purges several deleted-item snapshots in one request, as the web administrator sends it: the row IDs as an
+    XML set of longs, the count read as JSON ({"int":2}). Returns (HTTP status, rows purged or None, the response text)."""
+    path = "/purgeDeletedChannels" if kind == "channel" else "/purgeDeletedCodeTemplates"
+    body = "<set>" + "".join(f"<long>{i}</long>" for i in row_ids) + "</set>"
+    status, text = api.request("POST", EXT + path, body, content_type="application/xml", accept="application/json")
+    if status != 200:
+        return status, None, text
+    data = json.loads(text)
+    if isinstance(data, dict):
+        data = data.get("int", data)
+    return status, int(data), text
+
+
+def check_refusal_event(r, api, user, action):
+    """The plugin writes a FAILURE event when it refuses a bulk request itself, since those operations aren't
+    auditable and the engine writes none."""
+    uid = current_user_id(user)
+    event = next((e for e in plugin_events(api) if e.get("Refused") == action and e["userId"] == uid), None)
+    r.check(f"the refusal of '{action}' left a FAILURE event for user {uid}",
+            event is not None and event["outcome"] == "FAILURE" and int(event.get("Items named") or 0) > 0, str(event))
 
 
 # ---------- users and rbac roles

@@ -24,14 +24,16 @@ import com.mirth.connect.plugins.ServicePlugin;
  * <p>Each permission also carries the UI tasks that need it ({@link ChannelHistoryTasks}), which rbac
  * hands to the Administrators so they hide the actions a role can't use.</p>
  *
- * <p>The permissions are the engine's own, so a role that already grants view or manage channels or
- * code templates keeps its access. The stock engine ignores registered permissions.</p>
+ * <p>Apart from {@link ChannelHistoryTasks#PRUNE_HISTORY_PERMISSION}, the permissions are the engine's own, so a
+ * role that already grants view or manage channels or code templates keeps its access. The stock engine ignores
+ * registered permissions.</p>
  */
 public class ChannelHistoryPermissions implements ServicePlugin {
 
     static final String[] PERMISSIONS = {
             Permissions.CHANNELS_VIEW, Permissions.CHANNELS_MANAGE,
-            Permissions.CODE_TEMPLATES_VIEW, Permissions.CODE_TEMPLATES_MANAGE
+            Permissions.CODE_TEMPLATES_VIEW, Permissions.CODE_TEMPLATES_MANAGE,
+            ChannelHistoryTasks.PRUNE_HISTORY_PERMISSION
     };
 
     @Override
@@ -71,10 +73,16 @@ public class ChannelHistoryPermissions implements ServicePlugin {
         ExtensionPermission[] registered = new ExtensionPermission[PERMISSIONS.length];
         for (int i = 0; i < PERMISSIONS.length; i++) {
             registered[i] = new ExtensionPermission(ChannelHistoryServletInterface.PLUGIN_NAME, PERMISSIONS[i],
-                    "Simple Channel History endpoints that need the engine's " + PERMISSIONS[i] + " permission.",
+                    description(PERMISSIONS[i]),
                     operationsNeeding(PERMISSIONS[i]), tasksNeeding(PERMISSIONS[i]));
         }
         return registered;
+    }
+
+    private static String description(String permission) {
+        return ChannelHistoryTasks.PRUNE_HISTORY_PERMISSION.equals(permission)
+                ? "Prune the history of channels and code templates by a rule."
+                : "Simple Channel History endpoints that need the engine's " + permission + " permission.";
     }
 
     /** The plugin's UI tasks that need this permission, as "group/task". */

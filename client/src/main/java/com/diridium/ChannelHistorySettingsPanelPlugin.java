@@ -7,24 +7,24 @@ import com.mirth.connect.client.ui.AbstractSettingsPanel;
 import com.mirth.connect.plugins.SettingsPanelPlugin;
 
 /**
- * Settings panel plugin that adds a "Channel History: Deleted Items" tab
+ * Settings panel plugin that adds the "Channel History" tab, with its Deleted Items, Snapshots and Prune sub-tabs,
  * to the Administrator Settings area.
  */
-public class DeletedItemsSettingsPanelPlugin extends SettingsPanelPlugin {
+public class ChannelHistorySettingsPanelPlugin extends SettingsPanelPlugin {
 
-    public DeletedItemsSettingsPanelPlugin(String name) {
+    public ChannelHistorySettingsPanelPlugin(String name) {
         super(ChannelHistoryServletInterface.PLUGIN_NAME);
     }
 
     @Override
     public String getPluginPointName() {
-        return ChannelHistoryTasks.DELETED_ITEMS_TAB;
+        return ChannelHistoryTasks.SETTINGS_TAB;
     }
 
     @Override
     public AbstractSettingsPanel getSettingsPanel() {
         // The tab name is also its task group's name, which ChannelHistoryTasks registers with a permission.
-        return new DeletedItemsSettingsPanel(ChannelHistoryTasks.DELETED_ITEMS_TAB);
+        return new ChannelHistorySettingsPanel(ChannelHistoryTasks.SETTINGS_TAB);
     }
 
     @Override
