@@ -64,17 +64,19 @@ public class ChannelHistoryPermissionsTest {
     }
 
     @Test
-    public void testDeletedItemsTabHasItsOwnRefreshEntry() {
+    public void testSettingsTabHasItsOwnRefreshEntry() {
         // Without it, rbac 1.1.3 hides the tab from every role without the Data Pruner's View Settings.
         assertEquals(Permissions.CHANNELS_VIEW,
-                ChannelHistoryTasks.permissions().get("settings_Channel History: Deleted Items/doRefresh"));
+                ChannelHistoryTasks.permissions().get("settings_Channel History/doRefresh"));
+        assertFalse("the tab's name before 2.10.0 is no longer registered",
+                ChannelHistoryTasks.permissions().containsKey("settings_Channel History: Deleted Items/doRefresh"));
     }
 
     @Test
     public void testWebAdministratorUsesTheSameTaskNames() throws Exception {
         String web = new String(Files.readAllBytes(Paths.get("..", "webadmin", "web", "schi-core.js")), StandardCharsets.UTF_8);
         assertTrue("task group", web.contains("'" + ChannelHistoryTasks.GROUP + "'"));
-        assertTrue("Deleted Items tab", web.contains("'" + ChannelHistoryTasks.DELETED_ITEMS_TAB + "'"));
+        assertTrue("settings tab", web.contains("'" + ChannelHistoryTasks.SETTINGS_TAB + "'"));
         for (String key : ChannelHistoryTasks.permissions().keySet()) {
             if (key.startsWith(ChannelHistoryTasks.GROUP + "/")) {
                 String task = key.substring(ChannelHistoryTasks.GROUP.length() + 1);
@@ -91,5 +93,27 @@ public class ChannelHistoryPermissionsTest {
         assertFalse(byOperation.containsKey("getChannels"));
         assertTrue(byOperation.containsKey("revertChannel"));
         assertTrue(byOperation.containsKey("getDeletedChannels"));
+        assertTrue(byOperation.containsKey("snapshotChannels"));
+        assertTrue(byOperation.containsKey("snapshotCodeTemplates"));
+        for (String operation : new String[] {"pruneChannelsPreview", "pruneChannels", "pruneCodeTemplatesPreview", "pruneCodeTemplates"}) {
+            assertEquals(operation + " needs the plugin's own permission", "Prune History", byOperation.get(operation));
+        }
+        assertEquals(Permissions.CHANNELS_MANAGE, byOperation.get("purgeDeletedChannels"));
+        assertEquals(Permissions.CODE_TEMPLATES_MANAGE, byOperation.get("purgeDeletedCodeTemplates"));
+    }
+
+    @Test
+    public void testPruneHistoryIsAPermissionOfItsOwnWithTheFourPruneOperationsAndItsTask() {
+        ExtensionPermission prune = null;
+        for (ExtensionPermission permission : new ChannelHistoryPermissions().getExtensionPermissions()) {
+            if (permission.getDisplayName().equals("Prune History")) {
+                prune = permission;
+            }
+        }
+        assertNotNull("Prune History is registered", prune);
+        assertEquals(java.util.Set.of("pruneChannelsPreview", "pruneChannels", "pruneCodeTemplatesPreview", "pruneCodeTemplates"),
+                new java.util.HashSet<>(java.util.Arrays.asList(prune.getOperationNames())));
+        assertArrayEquals(new String[] {"Simple Channel History/doPruneHistory"}, prune.getTaskNames());
+        assertEquals("Prune History", ChannelHistoryTasks.permissions().get("Simple Channel History/doPruneHistory"));
     }
 }

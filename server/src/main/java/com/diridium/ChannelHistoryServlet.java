@@ -9,6 +9,7 @@ import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.Context;
@@ -44,6 +45,8 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     private static final Logger log = LoggerFactory.getLogger(ChannelHistoryServlet.class);
 
     private DatabaseHistoryRepository repo;
+    private SnapshotEndpoints snapshotEndpoints;
+    private PruneEndpoints pruneEndpoints;
 
     private ChannelController channelController;
     private CodeTemplateController codeTemplateController;
@@ -57,6 +60,14 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
         codeTemplateController = ControllerFactory.getFactory().createCodeTemplateController();
         eventController = ControllerFactory.getFactory().createEventController();
         serverId = ConfigurationController.getInstance().getServerId();
+        ChannelRefusals refusals = new ChannelRefusals(this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
+                attributes -> audit(attributes, Outcome.FAILURE));
+        snapshotEndpoints = new SnapshotEndpoints(new HistorySnapshots(channelController, codeTemplateController),
+                refusals::checkChannels, this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
+                () -> context.getUserId(), this::audit);
+        pruneEndpoints = new PruneEndpoints(new HistoryPruner(channelController, codeTemplateController),
+                refusals::checkChannels, refusals::refuse, this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
+                this::audit);
     }
 
     @Override
@@ -230,7 +241,11 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     public int pruneChannelHistory(String channelId, String revision) throws ClientException {
         checkPruneCutoff(repo.isChannelHistoryRow(channelId, revision), "channel", channelId, revision);
         try {
-            int deleted = repo.pruneChannelHistoryOlderThan(channelId, revision);
+            int deleted;
+            // The engine controller's lock, as a prune by rule takes it, so a prune never overlaps a save or delete.
+            synchronized (channelController) {
+                deleted = repo.pruneChannelHistoryOlderThan(channelId, revision);
+            }
             log.info("Pruned {} older revisions for channel {}", deleted, channelId);
 
             String channelName = "Unknown";
@@ -256,7 +271,11 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     public int pruneCodeTemplateHistory(String codeTemplateId, String revision) throws ClientException {
         checkPruneCutoff(repo.isCodeTemplateHistoryRow(codeTemplateId, revision), "code template", codeTemplateId, revision);
         try {
-            int deleted = repo.pruneCodeTemplateHistoryOlderThan(codeTemplateId, revision);
+            int deleted;
+            // The engine controller's lock, as a prune by rule takes it, so a prune never overlaps a save or delete.
+            synchronized (codeTemplateController) {
+                deleted = repo.pruneCodeTemplateHistoryOlderThan(codeTemplateId, revision);
+            }
             log.info("Pruned {} older revisions for code template {}", deleted, codeTemplateId);
 
             String templateName = "Unknown";
@@ -360,6 +379,11 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     }
 
     @Override
+    public int purgeDeletedChannels(Set<Long> ids) throws ClientException {
+        return pruneEndpoints.purgeDeletedChannels(ids);
+    }
+
+    @Override
     public List<DeletedItemInfo> getDeletedCodeTemplates() throws ClientException {
         try {
             return repo.getDeletedCodeTemplates();
@@ -400,9 +424,62 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
         }
     }
 
+    @Override
+    public int purgeDeletedCodeTemplates(Set<Long> ids) throws ClientException {
+        return pruneEndpoints.purgeDeletedCodeTemplates(ids);
+    }
+
+    // ========== Snapshot Endpoints ==========
+
+    @Override
+    public List<HistoryItemInfo> getChannelSnapshotList() throws ClientException {
+        return snapshotEndpoints.getChannelSnapshotList();
+    }
+
+    @Override
+    public SnapshotResult snapshotChannels(Set<String> channelIds, boolean includeUnchanged) throws ClientException {
+        return snapshotEndpoints.snapshotChannels(channelIds, includeUnchanged);
+    }
+
+    @Override
+    public List<HistoryItemInfo> getCodeTemplateSnapshotList() throws ClientException {
+        return snapshotEndpoints.getCodeTemplateSnapshotList();
+    }
+
+    @Override
+    public SnapshotResult snapshotCodeTemplates(Set<String> codeTemplateIds, boolean includeUnchanged) throws ClientException {
+        return snapshotEndpoints.snapshotCodeTemplates(codeTemplateIds, includeUnchanged);
+    }
+
+    // ========== Prune Endpoints ==========
+
+    @Override
+    public PruneResult pruneChannelsPreview(Set<String> channelIds, String rule, int keep, long before) throws ClientException {
+        return pruneEndpoints.pruneChannelsPreview(channelIds, rule, keep, before);
+    }
+
+    @Override
+    public PruneResult pruneChannels(Set<String> channelIds, String rule, int keep, long before) throws ClientException {
+        return pruneEndpoints.pruneChannels(channelIds, rule, keep, before);
+    }
+
+    @Override
+    public PruneResult pruneCodeTemplatesPreview(Set<String> codeTemplateIds, String rule, int keep, long before) throws ClientException {
+        return pruneEndpoints.pruneCodeTemplatesPreview(codeTemplateIds, rule, keep, before);
+    }
+
+    @Override
+    public PruneResult pruneCodeTemplates(Set<String> codeTemplateIds, String rule, int keep, long before) throws ClientException {
+        return pruneEndpoints.pruneCodeTemplates(codeTemplateIds, rule, keep, before);
+    }
+
     /** Records one of the plugin's actions in the engine's event log, with the user and address that made it. */
     private void audit(Map<String, String> attributes) {
-        ServerEvent event = new ServerEvent(serverId, PLUGIN_NAME, Level.INFORMATION, Outcome.SUCCESS, attributes);
+        audit(attributes, Outcome.SUCCESS);
+    }
+
+    private void audit(Map<String, String> attributes, Outcome outcome) {
+        ServerEvent event = new ServerEvent(serverId, PLUGIN_NAME, Level.INFORMATION, outcome, attributes);
         event.setUserId(getCurrentUserId());
         event.setIpAddress(getRequestIpAddress());
         eventController.dispatchEvent(event);

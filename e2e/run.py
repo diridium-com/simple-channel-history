@@ -11,8 +11,9 @@ Needs Java 17 (JAVA_HOME or --java-home) for the engine and Docker for every dat
 --work must not exist yet; the run leaves each engine and its logs there.
 
 Scenarios: fresh (the full history checks plus the OIE #296 record), one upgrade per entry in
-upgrade-sources.txt, uninstall, and rbac (the release in rbac-source.txt installed alongside, with
-restricted roles). An upgrade from a release built for an older engine starts on that engine, whose
+upgrade-sources.txt, uninstall, rbac (the release in rbac-source.txt installed alongside, with
+restricted roles), and on MySQL and SQL Server collation (the engine's tables and the plugin's under
+different collations). An upgrade from a release built for an older engine starts on that engine, whose
 tarball engines.txt names, and upgrades the engine before installing the zip under test. Each
 download is checked against its pinned SHA-256. --download-cache (or E2E_DOWNLOAD_CACHE) names folders,
 separated by os.pathsep, to take those files from before downloading them; a download is stored in the
@@ -33,7 +34,7 @@ import traceback
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import scenarios  # noqa: E402
-from databases import KINDS, Database  # noqa: E402
+from databases import COLLATION_KINDS, KINDS, Database  # noqa: E402
 from downloads import cache_folders, fetch, sources  # noqa: E402
 from engine import Engine, mirth_version, relabel, unpack  # noqa: E402
 
@@ -45,7 +46,8 @@ def main():
     parser.add_argument("--tarball", required=True, help="the OIE distribution, oie_unix_<version>.tar.gz")
     parser.add_argument("--work", required=True, help="a directory that does not exist yet")
     parser.add_argument("--java-home", default=os.environ.get("JAVA_HOME"))
-    parser.add_argument("--scenarios", default="all", help="comma separated: fresh, upgrade-<version>, uninstall, rbac")
+    parser.add_argument("--scenarios", default="all",
+                        help="comma separated: fresh, upgrade-<version>, uninstall, rbac, collation")
     parser.add_argument("--label-as", help="install the zips relabelled for this engine version")
     parser.add_argument("--download-cache", default=os.environ.get("E2E_DOWNLOAD_CACHE"),
                         help=f"folders to take downloads from first, separated by '{os.pathsep}'; "
@@ -61,6 +63,8 @@ def main():
     for version, digest, url in sources("rbac-source.txt"):
         plan.append(("rbac", scenarios.rbac, {"arg": "rbac_zip", "digest": digest, "url": url,
                                               "file": f"rbac-{version}.zip"}))
+    if args.db in COLLATION_KINDS:
+        plan.append(("collation", scenarios.collation, {}))
     if args.scenarios != "all":
         wanted = set(args.scenarios.split(","))
         unknown = wanted - {p[0] for p in plan}
