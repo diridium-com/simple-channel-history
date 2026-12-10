@@ -19,13 +19,13 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-MC_VERSION="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=mc.version -DforceStdout)"
+MC_VERSION="$(scripts/pom-value.sh mc.version)"
 if [[ -z "${MC_VERSION}" ]]; then
     echo "error: could not read mc.version from pom.xml" >&2
     exit 1
 fi
 # A missing property comes back as "null object or invalid expression", not empty.
-EXPECTED_SHA256="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=oie.dist.sha256 -DforceStdout)"
+EXPECTED_SHA256="$(scripts/pom-value.sh oie.dist.sha256)"
 if [[ ! "${EXPECTED_SHA256}" =~ ^[0-9a-f]{64}$ ]]; then
     echo "error: pom.xml oie.dist.sha256 is '${EXPECTED_SHA256}', not a SHA-256" >&2
     exit 1
