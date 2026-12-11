@@ -18,6 +18,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -426,7 +427,7 @@ public class SimpleDiffPanel extends JPanel {
         pane.addLineBackground(lineStart, doc.getLength(), bgColor);
 
         if (lineNum > 0) {
-            lineNumBuilder.append(String.format("%4d ", lineNum));
+            lineNumBuilder.append(String.format(Locale.ROOT, "%4d ", lineNum));
         } else {
             lineNumBuilder.append("     ");
         }
@@ -459,7 +460,7 @@ public class SimpleDiffPanel extends JPanel {
         pane.addLineBackground(lineStart, doc.getLength(), bgColor);
 
         if (lineNum > 0) {
-            lineNumBuilder.append(String.format("%4d ", lineNum));
+            lineNumBuilder.append(String.format(Locale.ROOT, "%4d ", lineNum));
         } else {
             lineNumBuilder.append("     ");
         }
