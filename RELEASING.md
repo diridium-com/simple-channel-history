@@ -49,9 +49,10 @@ git status --porcelain                 # must print nothing
 git describe --exact-match --tags      # must print vX.Y.Z
 ```
 
-If its local Maven repository does not have the engine jars for this `mc.version` yet, run `./scripts/install-engine-jars.sh` first. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
+The first line runs `./scripts/install-engine-jars.sh`, every time. It checks the four engine jars against the tarball SHA-256 pinned in the pom (`oie.dist.sha256`) before installing them, so the signed build compiles against the same jars as CI, not whatever an earlier build left in the local Maven repository. Set `OIE_DIST_CACHE` to a writable folder outside the repo to keep the tarball between builds; the script also extracts the jars there. The default, `target/oie-dist/`, goes with every `mvn clean`. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
 
 ```bash
+./scripts/install-engine-jars.sh
 read -rs PIN
 mvn clean package -Psigning -Dsigning.storepass="$PIN"
 unset PIN
@@ -61,11 +62,26 @@ unset PIN
 
 The signed zip is `package/target/simple-channel-history-X.Y.Z.zip`. Run the commands below and in step 4 from `package/target/`.
 
-Check every jar before it goes anywhere. Each must print `jar verified.` and exit 0:
+Check every jar before it goes anywhere, and write the zip's checksum only if all of them verify. Each jar must print `jar verified.` and be signed by Diridium's certificate. The check matches the certificate's name and organisation, not its city, which changed with the certificate issued in 2026. Step 4 checks the upload against the checksum file. The block runs in bash or zsh:
 
 ```bash
 mkdir check-X.Y.Z && unzip -q simple-channel-history-X.Y.Z.zip -d check-X.Y.Z
-for j in check-X.Y.Z/simple-channel-history/*.jar; do jarsigner -verify -strict "$j" || echo "NOT SIGNED: $j"; done
+n=0; bad=0
+for j in check-X.Y.Z/simple-channel-history/*.jar; do
+  [ -e "$j" ] || continue
+  n=$((n + 1))
+  if ! jarsigner -verify -strict "$j"; then
+    echo "NOT SIGNED: $j"; bad=1
+  elif ! keytool -printcert -jarfile "$j" | grep -q 'Owner: CN="Diridium Technologies, Inc.", OU=IT, O="Diridium Technologies, Inc.",'; then
+    echo "NOT SIGNED BY DIRIDIUM: $j"; bad=1
+  fi
+done
+if [ "$n" -gt 0 ] && [ "$bad" -eq 0 ]; then
+  sha256sum simple-channel-history-X.Y.Z.zip > simple-channel-history-X.Y.Z.zip.sha256
+  echo "All $n jars verified; wrote simple-channel-history-X.Y.Z.zip.sha256"
+else
+  echo "NO CHECKSUM WRITTEN: $n jars found, not all verified (or none found). Don't upload this zip."
+fi
 ```
 
 The `mkdir` fails if the folder already exists, so an earlier release's jars can't get mixed in.
@@ -74,14 +90,21 @@ The `mkdir` fails if the folder already exists, so an earlier release's jars can
 
 ## 4. Replace the draft's assets and publish
 
-Regenerate the sidecar from the signed zip and replace both assets on the draft:
+Check that the release workflow passed for the tag's commit, so the draft is the one CI made for it, and that the zip is still the one you verified. Only then replace both assets on the draft:
 
 ```bash
-sha256sum simple-channel-history-X.Y.Z.zip > simple-channel-history-X.Y.Z.zip.sha256
-gh release upload vX.Y.Z simple-channel-history-X.Y.Z.zip simple-channel-history-X.Y.Z.zip.sha256 --clobber
+gh run list --workflow release.yml --commit "$(git rev-parse vX.Y.Z)" --status success --json databaseId --jq length   # must print 1 or more
+sha256sum -c simple-channel-history-X.Y.Z.zip.sha256 && gh release upload vX.Y.Z simple-channel-history-X.Y.Z.zip simple-channel-history-X.Y.Z.zip.sha256 --clobber
 ```
 
-Review the draft, then publish it by hand. Never upload over a published release's assets; cut a new version instead.
+Before publishing, download the draft's zip and check it against the same file:
+
+```bash
+mkdir draft-X.Y.Z && gh release download vX.Y.Z --pattern simple-channel-history-X.Y.Z.zip --dir draft-X.Y.Z
+(cd draft-X.Y.Z && sha256sum -c ../simple-channel-history-X.Y.Z.zip.sha256)
+```
+
+Don't re-run the release workflow after the upload: it puts the unsigned CI zip back on the draft. Review the draft, then publish it by hand. Immutable releases are on for this repository, so GitHub refuses any change to a published release's assets; a fix needs a new version.
 
 ## 5. Submit to the OIE Community Store
 

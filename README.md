@@ -53,7 +53,7 @@ Requires Java 17+ and OIE libraries in your Maven repository (local or remote).
 ./scripts/install-engine-jars.sh
 ```
 
-The script installs the 4 engine jars this plugin builds against (`mirth-server`, `donkey-server`, `mirth-client-core` and `mirth-client`) into your local Maven repository, taken from the published OIE release matching the POM's `mc.version` and checked against the SHA-256 pinned in the POM (`oie.dist.sha256`). CI runs the same script. Run it once per engine version.
+The script installs the 4 engine jars this plugin builds against (`mirth-server`, `donkey-server`, `mirth-client-core` and `mirth-client`) into your local Maven repository, taken from the published OIE release matching the POM's `mc.version` and checked against the SHA-256 pinned in the POM (`oie.dist.sha256`). CI runs the same script. Run it again after `mc.version` changes, and before every signed build (RELEASING.md, step 3).
 
 ### Development Build (unsigned)
 
@@ -63,19 +63,12 @@ mvn clean package
 
 ### Release Build (signed with YubiKey)
 
-Signed builds require a YubiKey with a code signing certificate and the OpenSC PKCS#11 library.
+Signed builds require a YubiKey with a code signing certificate and the OpenSC PKCS#11 library. Set up once:
 
 1. Copy `yubikey-pkcs11.cfg.example` to `yubikey-pkcs11.cfg` and update the library path for your system
 2. Create `certchain.pem` containing your certificate chain (your cert + intermediate CA + root CA in PEM format)
-3. Build with the signing profile. `read -s` takes the PIN without echoing it or leaving it in your shell history (bash or zsh). The variable isn't exported, so only Maven gets the PIN, not the processes the build starts (npm, and the install scripts it runs):
 
-```bash
-read -rs PIN
-mvn clean package -Psigning -Dsigning.storepass="$PIN"
-unset PIN
-```
-
-The plugin zip will be in `package/target/simple-channel-history-<version>.zip`.
+Then build by [RELEASING.md](RELEASING.md), step 3: it installs the checked engine jars, builds with the `signing` profile and checks every jar before the zip goes anywhere.
 
 ### End-to-end tests
 

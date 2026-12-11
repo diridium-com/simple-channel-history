@@ -5,7 +5,9 @@
 # Installs the 4 OIE engine jars this plugin builds against into the local
 # Maven repository, taken from the published OIE distribution for the POM's
 # mc.version. CI runs this script too (.github/workflows/build.yml and
-# release.yml). Run it once per engine version.
+# release.yml). Run it again after mc.version changes, and before every signed build
+# (RELEASING.md, step 3), so that build uses the checked jars, not whatever another build
+# left in the local Maven repository.
 #
 # Usage:
 #   ./scripts/install-engine-jars.sh
@@ -13,7 +15,8 @@
 # The tarball is checked against the SHA-256 in the POM (oie.dist.sha256) before
 # anything is installed. It is downloaded into $OIE_DIST_CACHE when set (CI
 # caches that directory), otherwise target/oie-dist/ (gitignored, reused until
-# the next mvn clean). Works on Linux and macOS.
+# the next mvn clean). The jars are extracted there too, so the folder must be
+# writable. Works on Linux and macOS.
 
 set -euo pipefail
 

@@ -4,9 +4,9 @@
 #   git tag v2.8.1 && git push origin v2.8.1
 #
 # The draft is never published by CI. Release flow from here (see RELEASING.md):
-# build and sign locally (YubiKey, -Psigning), replace the draft's zip AND regenerate
-# its .sha256 sidecar from the signed zip, publish by hand, then submit the published
-# release to the community catalog.
+# build and sign locally (YubiKey, -Psigning), check every jar and write the .sha256
+# sidecar from the signed zip, replace the draft's zip and sidecar, check the draft's
+# zip, publish by hand, then submit the published release to the community catalog.
 #
 # The tag must match the version in every file that carries it (RELEASING.md, step 1),
 # so CI builds the committed files as they are, the same way the signed build does, and
