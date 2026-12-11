@@ -49,7 +49,7 @@ git status --porcelain                 # must print nothing
 git describe --exact-match --tags      # must print vX.Y.Z
 ```
 
-If its local Maven repository does not have the engine jars for this `mc.version` yet, run `./scripts/install-engine-jars.sh` first. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
+Run `./scripts/install-engine-jars.sh` first, every time. It checks the four engine jars against the tarball SHA-256 pinned in the pom (`oie.dist.sha256`) before installing them, so the signed build compiles against the same jars as CI, not whatever an earlier build left in the local Maven repository. Set `OIE_DIST_CACHE` to a folder outside the repo to keep the tarball between builds; the default, `target/oie-dist/`, goes with every `mvn clean`. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
 
 ```bash
 read -rs PIN
@@ -72,16 +72,29 @@ The `mkdir` fails if the folder already exists, so an earlier release's jars can
 
 `jarsigner -verify -verbose -certs` also prints when the signing certificate expires. The DigiCert timestamp keeps already-signed jars valid after that, but new releases need a current certificate.
 
-## 4. Replace the draft's assets and publish
-
-Regenerate the sidecar from the signed zip and replace both assets on the draft:
+When every jar verifies, write the checksum of the zip you just checked. Step 4 checks the upload against this file:
 
 ```bash
 sha256sum simple-channel-history-X.Y.Z.zip > simple-channel-history-X.Y.Z.zip.sha256
+```
+
+## 4. Replace the draft's assets and publish
+
+Check that the zip is still the one you verified, then replace both assets on the draft:
+
+```bash
+sha256sum -c simple-channel-history-X.Y.Z.zip.sha256
 gh release upload vX.Y.Z simple-channel-history-X.Y.Z.zip simple-channel-history-X.Y.Z.zip.sha256 --clobber
 ```
 
-Review the draft, then publish it by hand. Never upload over a published release's assets; cut a new version instead.
+Before publishing, download the draft's zip and check it against the same file:
+
+```bash
+mkdir draft-X.Y.Z && gh release download vX.Y.Z --pattern simple-channel-history-X.Y.Z.zip --dir draft-X.Y.Z
+(cd draft-X.Y.Z && sha256sum -c ../simple-channel-history-X.Y.Z.zip.sha256)
+```
+
+Don't re-run the release workflow after the upload: it puts the unsigned CI zip back on the draft. Review the draft, then publish it by hand. Immutable releases are on for this repository, so GitHub refuses any change to a published release's assets; a fix needs a new version.
 
 ## 5. Submit to the OIE Community Store
 
