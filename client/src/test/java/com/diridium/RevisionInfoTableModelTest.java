@@ -45,6 +45,10 @@ public class RevisionInfoTableModelTest {
 
     @Test
     public void testOneSecondIsSingular() {
+        // Format once first. When this test runs first (alone, from an IDE, or in a PIT worker), the first call
+        // loads the class and its date formatter, which can stall long enough for the half second of room below
+        // to run out. In a full run an earlier test has already done it.
+        RevisionInfoTableModel.formatTime(System.currentTimeMillis());
         // 1.5 seconds back: 1.0 to 1.99 with room for the run's own time.
         assertEquals("1 second ago", RevisionInfoTableModel.formatTime(System.currentTimeMillis() - 1_500));
     }
@@ -55,7 +59,7 @@ public class RevisionInfoTableModelTest {
         // the same millisecond as the time taken just before them, which is the zero-elapsed case.
         for (int i = 0; i < 2000; i++) {
             String label = RevisionInfoTableModel.formatTime(System.currentTimeMillis());
-            assertTrue(label, label.matches("[01] seconds? ago"));
+            assertTrue(label, label.equals("0 seconds ago") || label.equals("1 second ago"));
         }
     }
 

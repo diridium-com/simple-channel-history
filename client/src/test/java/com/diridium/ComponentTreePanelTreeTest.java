@@ -7,7 +7,6 @@ import static org.junit.Assert.*;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Container;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.LinkedHashMap;
@@ -24,7 +23,12 @@ import javax.swing.tree.TreeSelectionModel;
 
 import org.junit.Test;
 
-/** The tree ComponentTreePanel builds from two versions of a channel: its groups, labels, selection and filters. */
+/**
+ * The tree ComponentTreePanel builds from two versions of a channel: its groups, labels, selection and filters.
+ *
+ * <p>The layout and tree setting checks pin the current look on purpose, so a mutation that drops a styling call
+ * is caught. Restyling the panel means updating them.
+ */
 public class ComponentTreePanelTreeTest {
 
     private static void put(Map<String, DecomposedComponent> map, String key, String displayName, String content,
@@ -65,39 +69,9 @@ public class ComponentTreePanelTreeTest {
         return new ComponentTreePanel(left(), right(), leftNames, rightNames);
     }
 
-    static JTree findTree(Container container) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JTree) {
-                return (JTree) child;
-            }
-            if (child instanceof Container) {
-                JTree found = findTree((Container) child);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
-    static JCheckBox findCheckBox(Container container, String text) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JCheckBox && text.equals(((JCheckBox) child).getText())) {
-                return (JCheckBox) child;
-            }
-            if (child instanceof Container) {
-                JCheckBox found = findCheckBox((Container) child, text);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
     /** Each node below the root as "G" (group) or "L" (component), its label and its change type, indented by depth. */
     private static List<String> outline(ComponentTreePanel panel) {
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         assertNotNull(tree);
         List<String> lines = new ArrayList<>();
         DefaultMutableTreeNode root = (DefaultMutableTreeNode) tree.getModel().getRoot();
@@ -121,7 +95,7 @@ public class ComponentTreePanelTreeTest {
     }
 
     private static String selectedKey(ComponentTreePanel panel) {
-        Object node = findTree(panel).getLastSelectedPathComponent();
+        Object node = ComponentTreePanelTestSupport.findTree(panel).getLastSelectedPathComponent();
         if (node == null) {
             return null;
         }
@@ -184,7 +158,7 @@ public class ComponentTreePanelTreeTest {
     @Test
     public void testShowChangedOnlyHidesUnchangedParts() {
         ComponentTreePanel panel = panel();
-        JCheckBox changedOnly = findCheckBox(panel, "Show Changed Only");
+        JCheckBox changedOnly = ComponentTreePanelTestSupport.findCheckBox(panel, "Show Changed Only");
         assertNotNull(changedOnly);
         assertFalse(changedOnly.isSelected());
 
@@ -212,7 +186,7 @@ public class ComponentTreePanelTreeTest {
         assertEquals(13, outline(panel).size());
         assertNull(selectedKey(panel));
 
-        findCheckBox(panel, "Show Changed Only").doClick(0);
+        ComponentTreePanelTestSupport.findCheckBox(panel, "Show Changed Only").doClick(0);
 
         assertEquals(List.of(), outline(panel));
         assertNull(selectedKey(panel));
@@ -240,7 +214,7 @@ public class ComponentTreePanelTreeTest {
     @Test
     public void testSelectionIsReportedToTheListener() {
         ComponentTreePanel panel = panel();
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         List<String> heard = new ArrayList<>();
 
         panel.setComponentSelectionListener(heard::add);
@@ -265,7 +239,7 @@ public class ComponentTreePanelTreeTest {
     @Test
     public void testSelectingWithoutAListenerIsHarmless() {
         ComponentTreePanel panel = panel();
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         tree.setSelectionPath(new TreePath(nodeFor(tree, "Script").getPath()));
         tree.clearSelection();
         tree.setSelectionPath(new TreePath(nodeFor(tree, "Script").getPath()));
@@ -278,7 +252,7 @@ public class ComponentTreePanelTreeTest {
     @Test
     public void testListenerSetWhileAGroupIsSelectedHearsNothing() {
         ComponentTreePanel panel = panel();
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         tree.setSelectionPath(new TreePath(nodeFor(tree, "Channel Scripts").getPath()));
         List<String> heard = new ArrayList<>();
 
@@ -290,7 +264,7 @@ public class ComponentTreePanelTreeTest {
     @Test
     public void testGroupsAndSubGroupsStartExpanded() {
         ComponentTreePanel panel = panel();
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
 
         for (String label : List.of("Channel Scripts", "Destination: New [1]", "Filter", "Transformer", "Destination: Two [2]")) {
             assertTrue(label, tree.isExpanded(new TreePath(nodeFor(tree, label).getPath())));
@@ -298,7 +272,7 @@ public class ComponentTreePanelTreeTest {
         assertEquals("Deploy Script is visible without opening anything", "Deploy Script",
                 String.valueOf(((DefaultMutableTreeNode) tree.getPathForRow(2).getLastPathComponent()).getUserObject()));
         // Changing the filter rebuilds the tree: the groups that remain are expanded again.
-        findCheckBox(panel, "Show Changed Only").doClick(0);
+        ComponentTreePanelTestSupport.findCheckBox(panel, "Show Changed Only").doClick(0);
         assertTrue(tree.isExpanded(new TreePath(nodeFor(tree, "Transformer").getPath())));
         assertTrue(tree.isExpanded(new TreePath(nodeFor(tree, "Channel Scripts").getPath())));
     }
@@ -366,18 +340,18 @@ public class ComponentTreePanelTreeTest {
 
         Component centre = layout.getLayoutComponent(BorderLayout.CENTER);
         assertTrue(String.valueOf(centre), centre instanceof JScrollPane);
-        assertSame(findTree(panel), ((JScrollPane) centre).getViewport().getView());
+        assertSame(ComponentTreePanelTestSupport.findTree(panel), ((JScrollPane) centre).getViewport().getView());
         Component south = layout.getLayoutComponent(BorderLayout.SOUTH);
         assertNotNull(south);
-        assertSame(south, findCheckBox(panel, "Show Changed Only").getParent());
-        assertSame(south, findCheckBox(panel, "Show Labels").getParent());
-        assertFalse(findCheckBox(panel, "Show Changed Only").isSelected());
-        assertTrue(findCheckBox(panel, "Show Labels").isSelected());
+        assertSame(south, ComponentTreePanelTestSupport.findCheckBox(panel, "Show Changed Only").getParent());
+        assertSame(south, ComponentTreePanelTestSupport.findCheckBox(panel, "Show Labels").getParent());
+        assertFalse(ComponentTreePanelTestSupport.findCheckBox(panel, "Show Changed Only").isSelected());
+        assertTrue(ComponentTreePanelTestSupport.findCheckBox(panel, "Show Labels").isSelected());
     }
 
     @Test
     public void testTreeSettings() {
-        JTree tree = findTree(panel());
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel());
 
         assertEquals(TreeSelectionModel.SINGLE_TREE_SELECTION, tree.getSelectionModel().getSelectionMode());
         assertFalse(tree.isRootVisible());
@@ -396,10 +370,10 @@ public class ComponentTreePanelTreeTest {
         });
         try {
             ComponentTreePanel panel = panel();
-            JTree tree = findTree(panel);
+            JTree tree = ComponentTreePanelTestSupport.findTree(panel);
             repainted.clear();
 
-            findCheckBox(panel, "Show Labels").doClick(0);
+            ComponentTreePanelTestSupport.findCheckBox(panel, "Show Labels").doClick(0);
 
             assertTrue(repainted.toString(), repainted.contains(tree));
         } finally {

@@ -6,7 +6,6 @@ package com.diridium;
 import static org.junit.Assert.*;
 
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -28,13 +27,6 @@ public class ChannelXmlDecomposerStepsTest {
 
     private static Map<String, DecomposedComponent> decompose(String xml) throws Exception {
         return ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
-    }
-
-    private static String loadResource(String name) throws Exception {
-        try (InputStream is = ChannelXmlDecomposerStepsTest.class.getClassLoader().getResourceAsStream(name)) {
-            assertNotNull("Resource not found: " + name, is);
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        }
     }
 
     /** A step as the engine writes it. A null sequence or name leaves that element out. */
@@ -79,7 +71,7 @@ public class ChannelXmlDecomposerStepsTest {
     @Test
     public void testEveryComponentKnowsItsOwnKey() throws Exception {
         for (String resource : List.of("channel-for-diffing-version1.xml", "channel-for-diffing-version2.xml")) {
-            Map<String, DecomposedComponent> components = decompose(loadResource(resource));
+            Map<String, DecomposedComponent> components = decompose(ResourceFiles.loadResource(resource));
             assertFalse(components.isEmpty());
             for (Map.Entry<String, DecomposedComponent> entry : components.entrySet()) {
                 assertEquals(resource, entry.getKey(), entry.getValue().getKey());
@@ -239,7 +231,7 @@ public class ChannelXmlDecomposerStepsTest {
 
     @Test
     public void testComponentContentHasNoXmlDeclaration() throws Exception {
-        Map<String, DecomposedComponent> components = decompose(loadResource("channel-for-diffing-version2.xml"));
+        Map<String, DecomposedComponent> components = decompose(ResourceFiles.loadResource("channel-for-diffing-version2.xml"));
 
         for (Map.Entry<String, DecomposedComponent> entry : components.entrySet()) {
             String content = entry.getValue().getContent();

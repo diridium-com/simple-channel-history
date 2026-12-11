@@ -32,7 +32,12 @@ import org.junit.Test;
 import org.junit.rules.TestRule;
 import org.junit.runners.model.Statement;
 
-/** What the two-sided diff panel shows: line numbers, line and word colours, alignment, scrolling and sizes. */
+/**
+ * What the two-sided diff panel shows: line numbers, line and word colours, alignment, scrolling and sizes.
+ *
+ * <p>The checks on opacity, font, line number colours, resize weight, sizes and viewport colour pin the current look
+ * on purpose, so a mutation that drops a styling call is caught. Restyling the panel means updating them.
+ */
 public class SimpleDiffPanelRenderTest {
 
     private static final Color DELETED = new Color(255, 200, 200);
