@@ -8,14 +8,13 @@ import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -304,9 +303,8 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
                 right = svc.getDeletedCodeTemplateContent(newer.getId());
             }
 
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
-            String leftLabel = "Old - " + older.getName() + " (deleted " + sdf.format(new Date(older.getDateDeleted())) + ")";
-            String rightLabel = "New - " + newer.getName() + " (deleted " + sdf.format(new Date(newer.getDateDeleted())) + ")";
+            String leftLabel = "Old - " + older.getName() + " (deleted " + DateLabels.format(older.getDateDeleted()) + ")";
+            String rightLabel = "New - " + newer.getName() + " (deleted " + DateLabels.format(newer.getDateDeleted()) + ")";
             String title = "Deleted " + newer.getType() + " Diff - " + newer.getName();
 
             if (isChannel) {
@@ -353,8 +351,7 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
                 return;
             }
 
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm");
-            String label = info.getName() + " (deleted " + sdf.format(new Date(info.getDateDeleted())) + ")";
+            String label = info.getName() + " (deleted " + DateLabels.format(info.getDateDeleted()) + ")";
             String title = "Deleted " + info.getType() + " - " + info.getName();
 
             if (isChannel) {
@@ -399,7 +396,7 @@ public class DeletedItemsSettingsPanel extends AbstractSettingsPanel {
 
             // The engine's own export: it asks before overwriting, adds .xml, and encrypts the file when the
             // server's encryption.export setting is on, as an exported channel or code template is.
-            PlatformUI.MIRTH_FRAME.exportFile(xml, info.getName(), "XML", "Deleted " + info.getType().toLowerCase() + " snapshot");
+            PlatformUI.MIRTH_FRAME.exportFile(xml, info.getName(), "XML", "Deleted " + info.getType().toLowerCase(Locale.ROOT) + " snapshot");
         } catch (Exception e) {
             RoleAccess.alertFailure(this, e, "You don't have permission to download this snapshot.");
         }
