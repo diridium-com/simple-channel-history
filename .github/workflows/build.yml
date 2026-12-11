@@ -55,11 +55,13 @@ jobs:
       # The engine version lives in exactly one place, the POM's mc.version, and the
       # tarball's SHA-256 beside it. Hardcoding either here as well meant a future engine
       # bump could leave CI installing old jars while the build compiled against something
-      # else, with nothing to catch it. The cache is keyed by that version.
+      # else, with nothing to catch it. The cache is keyed by that version and the tarball's SHA-256,
+      # so a corrected pin starts a new cache. scripts/pom-value.sh prints Maven's own output when
+      # Maven fails, which a plain $(mvn ...) assignment swallowed.
       - name: Resolve the engine version from the POM
         id: engine
         run: |
-          MC_VERSION="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=mc.version -DforceStdout)"
+          MC_VERSION="$(scripts/pom-value.sh mc.version)"
           if [ -z "$MC_VERSION" ]; then
             echo "::error::Could not read mc.version from pom.xml"
             exit 1
@@ -68,7 +70,7 @@ jobs:
           # For the e2e job, which fetches and checks the tarball itself: the name and hash
           # scripts/install-engine-jars.sh uses.
           echo "tarball=oie_unix_${MC_VERSION//./_}.tar.gz" >> "$GITHUB_OUTPUT"
-          DIST_SHA256="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=oie.dist.sha256 -DforceStdout)"
+          DIST_SHA256="$(scripts/pom-value.sh oie.dist.sha256)"
           if [[ ! "$DIST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
             echo "::error::pom.xml oie.dist.sha256 is '${DIST_SHA256}', not a SHA-256"
             exit 1
@@ -77,7 +79,7 @@ jobs:
           # A release can target an engine that isn't published yet (plugin.supported.mc.versions set
           # explicitly, see pom.xml). The e2e job then runs on mc.version's engine with the zips relabelled
           # to it, since the engine only loads a plugin built for its exact version.
-          TARGET="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=plugin.supported.mc.versions -DforceStdout)"
+          TARGET="$(scripts/pom-value.sh plugin.supported.mc.versions)"
           if [ "$TARGET" != "$MC_VERSION" ]; then
             echo "::warning::plugin.xml targets OIE ${TARGET}; the e2e job runs on OIE ${MC_VERSION} with the zips relabelled to it."
             echo "label_as=$MC_VERSION" >> "$GITHUB_OUTPUT"
@@ -87,7 +89,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .oie-dist
-          key: oie-dist-${{ steps.engine.outputs.mc_version }}
+          key: oie-dist-${{ steps.engine.outputs.mc_version }}-${{ steps.engine.outputs.dist_sha256 }}
 
       # The script local builds use: it downloads the distribution if the cache
       # missed, checks it against the SHA-256 in the POM, and installs the 4
@@ -99,6 +101,11 @@ jobs:
 
       - name: Build and test
         run: mvn -B -ntp clean verify
+
+      # The e2e runner's download cache must never let a file skip its pinned SHA-256: a cached file that
+      # doesn't match fails, and a download that doesn't match is never written.
+      - name: Test the e2e download cache
+        run: python3 -B -m unittest discover -s e2e -p 'test_*.py' -v
 
       # A green build with zero tests run is the failure this guards against:
       # nothing about the build output would look wrong if the suite were skipped.
@@ -171,7 +178,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .oie-dist
-          key: oie-dist-${{ needs.build.outputs.mc_version }}
+          key: oie-dist-${{ needs.build.outputs.mc_version }}-${{ needs.build.outputs.dist_sha256 }}
 
       # The whole engine runs from this tarball: downloaded if the cache missed, and checked against
       # the SHA-256 pinned in the POM either way, as scripts/install-engine-jars.sh does.

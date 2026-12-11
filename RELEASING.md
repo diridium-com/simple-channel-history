@@ -20,7 +20,7 @@ CI builds the committed files as they are, the same way the signed build does.
 
 ## 2. Tag
 
-Tag a commit on `main` whose CI run passed, the e2e jobs included. The release workflow runs the unit tests only, so a commit that never passed CI would ship without having run in a real engine.
+Tag a commit on `main` whose CI run passed, the e2e jobs included. The release workflow runs the unit tests only, so its release job refuses a tag on a commit that isn't on `main` or has no passing Build run, before anything is uploaded.
 
 ```bash
 git tag vX.Y.Z && git push origin vX.Y.Z
