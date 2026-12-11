@@ -17,6 +17,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
@@ -119,6 +120,20 @@ public class SimpleDiffPanelRenderTest {
 
         assertEquals("   1 \n   2 \n   3 \n     ", parts.lineNumbers(0).getText());
         assertEquals("   1 \n     \n   2 \n   3 ", parts.lineNumbers(1).getText());
+    }
+
+    @Test
+    public void testLineNumbersAreAsciiDigitsWhateverTheDefaultLocale() {
+        Locale saved = Locale.getDefault();
+        try {
+            // A default locale with its own digits, as an Administrator can run under.
+            Locale.setDefault(Locale.forLanguageTag("th-TH-u-nu-thai"));
+            Parts parts = new Parts("a\nb", "a\nX");
+            assertEquals("   1 \n   2 ", parts.lineNumbers(0).getText());
+            assertEquals("   1 \n   2 ", parts.lineNumbers(1).getText());
+        } finally {
+            Locale.setDefault(saved);
+        }
     }
 
     @Test

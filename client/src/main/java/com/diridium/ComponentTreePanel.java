@@ -5,12 +5,6 @@ package com.diridium;
 
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -20,13 +14,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import javax.swing.Icon;
 import javax.swing.JCheckBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeCellRenderer;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
@@ -43,16 +35,6 @@ public class ComponentTreePanel extends JPanel {
         LEFT_ONLY,
         RIGHT_ONLY
     }
-
-    private static final Color COLOR_MODIFIED = new Color(200, 130, 0);
-    private static final Color COLOR_LEFT_ONLY = new Color(200, 50, 50);
-    private static final Color COLOR_RIGHT_ONLY = new Color(50, 140, 50);
-
-    private static final int ICON_SIZE = 7;
-    private static final Icon ICON_MODIFIED = createCircleIcon(COLOR_MODIFIED);
-    private static final Icon ICON_LEFT_ONLY = createCircleIcon(COLOR_LEFT_ONLY);
-    private static final Icon ICON_RIGHT_ONLY = createCircleIcon(COLOR_RIGHT_ONLY);
-    private static final Icon ICON_UNCHANGED = createCircleIcon(Color.GRAY);
 
     private final Map<String, DecomposedComponent> leftComponents;
     private final Map<String, DecomposedComponent> rightComponents;
@@ -94,7 +76,7 @@ public class ComponentTreePanel extends JPanel {
 
         tree = new JTree();
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
-        tree.setCellRenderer(new ChangedNodeRenderer());
+        tree.setCellRenderer(new ComponentTreeRenderer(() -> showLabelsCheckBox.isSelected()));
         tree.setRootVisible(false);
         tree.setShowsRootHandles(true);
 
@@ -444,82 +426,6 @@ public class ComponentTreePanel extends JPanel {
             case RIGHT_ONLY -> " (added)";
             case MODIFIED -> " (changed)";
             default -> "";
-        };
-    }
-
-    private class ChangedNodeRenderer extends DefaultTreeCellRenderer {
-        @Override
-        public Component getTreeCellRendererComponent(JTree tree, Object value,
-                boolean sel, boolean expanded, boolean leaf, int row, boolean hasFocus) {
-            super.getTreeCellRendererComponent(tree, value, sel, expanded, leaf, row, hasFocus);
-            // The tree reuses this renderer for every row, and super doesn't reset the font: start each row in
-            // the tree's font, or an unchanged row drawn after a changed one stays bold.
-            setFont(tree.getFont());
-
-            boolean showLabels = showLabelsCheckBox.isSelected();
-
-            if (value instanceof DefaultMutableTreeNode treeNode) {
-                Object userObj = treeNode.getUserObject();
-                if (userObj instanceof ComponentNodeData data) {
-                    if (showLabels) {
-                        setText(data.toStringWithLabel());
-                    }
-                    setIcon(iconForChangeType(data.changeType));
-                    Color color = colorForChangeType(data.changeType);
-                    if (color != null) {
-                        setForeground(color);
-                        setFont(getFont().deriveFont(Font.BOLD));
-                    }
-                } else if (userObj instanceof GroupNodeData data) {
-                    if (showLabels) {
-                        setText(data.toStringWithLabel());
-                    }
-                    setIcon(iconForChangeType(data.changeType));
-                    Color groupColor = colorForChangeType(data.changeType);
-                    if (groupColor != null) {
-                        setForeground(groupColor);
-                        setFont(getFont().deriveFont(Font.BOLD));
-                    }
-                }
-            }
-            return this;
-        }
-
-        private Color colorForChangeType(ChangeType ct) {
-            return switch (ct) {
-                case MODIFIED -> COLOR_MODIFIED;
-                case LEFT_ONLY -> COLOR_LEFT_ONLY;
-                case RIGHT_ONLY -> COLOR_RIGHT_ONLY;
-                default -> null;
-            };
-        }
-    }
-
-    private static Icon iconForChangeType(ChangeType ct) {
-        return switch (ct) {
-            case MODIFIED -> ICON_MODIFIED;
-            case LEFT_ONLY -> ICON_LEFT_ONLY;
-            case RIGHT_ONLY -> ICON_RIGHT_ONLY;
-            default -> ICON_UNCHANGED;
-        };
-    }
-
-    private static Icon createCircleIcon(Color color) {
-        return new Icon() {
-            @Override
-            public void paintIcon(Component c, Graphics g, int x, int y) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(color);
-                g2.fillOval(x, y, ICON_SIZE, ICON_SIZE);
-                g2.dispose();
-            }
-
-            @Override
-            public int getIconWidth() { return ICON_SIZE; }
-
-            @Override
-            public int getIconHeight() { return ICON_SIZE; }
         };
     }
 }
