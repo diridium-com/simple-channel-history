@@ -5,8 +5,6 @@ package com.diridium;
 
 import static org.junit.Assert.*;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
 import org.junit.Test;
@@ -14,16 +12,9 @@ import org.xml.sax.SAXParseException;
 
 public class ChannelXmlDecomposerTest {
 
-    private String loadResource(String name) throws Exception {
-        try (InputStream is = getClass().getClassLoader().getResourceAsStream(name)) {
-            assertNotNull("Resource not found: " + name, is);
-            return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
-
     @Test
     public void testDecomposeVersion1() throws Exception {
-        String xml = loadResource("channel-for-diffing-version1.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version1.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // Channel scripts
@@ -70,7 +61,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testDecomposeVersion2() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // Deploy script changed in version 2
@@ -93,8 +84,8 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testChangeDetectionBetweenVersions() throws Exception {
-        String xml1 = loadResource("channel-for-diffing-version1.xml");
-        String xml2 = loadResource("channel-for-diffing-version2.xml");
+        String xml1 = ResourceFiles.loadResource("channel-for-diffing-version1.xml");
+        String xml2 = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
 
         Map<String, DecomposedComponent> comp1 = ChannelXmlDecomposer.decomposeWithNames(xml1).getComponents();
         Map<String, DecomposedComponent> comp2 = ChannelXmlDecomposer.decomposeWithNames(xml2).getComponents();
@@ -127,7 +118,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testComponentKeys() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // One of each kind of component, under the key the tree and the diff look it up by
@@ -141,7 +132,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testParentGroups() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         assertEquals("Channel Scripts",
@@ -156,7 +147,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testChannelPropertiesDoesNotContainExtractedContent() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         String channelProps = components.get("Channel Properties").getContent();
@@ -172,7 +163,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testConnectorConfigDoesNotContainExtractedSteps() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // Destination 2 config should not contain the JavaScriptStep (it was extracted)
@@ -191,8 +182,8 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testConnectorConfigChangeDetection() throws Exception {
-        String xml1 = loadResource("channel-for-diffing-version1.xml");
-        String xml2 = loadResource("channel-for-diffing-version2.xml");
+        String xml1 = ResourceFiles.loadResource("channel-for-diffing-version1.xml");
+        String xml2 = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
 
         Map<String, DecomposedComponent> comp1 = ChannelXmlDecomposer.decomposeWithNames(xml1).getComponents();
         Map<String, DecomposedComponent> comp2 = ChannelXmlDecomposer.decomposeWithNames(xml2).getComponents();
@@ -225,7 +216,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testStepExtraction() throws Exception {
-        String xml = loadResource("channel-for-diffing-version2.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version2.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // Destination 2 has one JavaScriptStep in its transformer
@@ -313,7 +304,7 @@ public class ChannelXmlDecomposerTest {
     @Test
     public void testEmptyPluginPropertiesProducesNoComponents() throws Exception {
         // The standard test XML has empty <pluginProperties/> — no plugin components should be created
-        String xml = loadResource("channel-for-diffing-version1.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version1.xml");
         Map<String, DecomposedComponent> components = ChannelXmlDecomposer.decomposeWithNames(xml).getComponents();
 
         // No plugin components for any connector
@@ -463,7 +454,7 @@ public class ChannelXmlDecomposerTest {
 
     @Test
     public void testDecomposeWithNamesReturnsDisplayNames() throws Exception {
-        String xml = loadResource("channel-for-diffing-version1.xml");
+        String xml = ResourceFiles.loadResource("channel-for-diffing-version1.xml");
         ChannelXmlDecomposer.DecomposeResult result = ChannelXmlDecomposer.decomposeWithNames(xml);
 
         Map<String, String> displayNames = result.getGroupDisplayNames();

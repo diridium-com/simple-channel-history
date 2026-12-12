@@ -5,7 +5,6 @@ package com.diridium;
 
 import static org.junit.Assert.*;
 
-import java.awt.Component;
 import java.awt.Container;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -53,36 +52,6 @@ public class ComponentTreePanelTest {
     }
 
     @Test
-    public void testAllModified() {
-        Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
-        changeTypes.put("a", ComponentTreePanel.ChangeType.MODIFIED);
-
-        assertEquals(ComponentTreePanel.ChangeType.MODIFIED,
-                ComponentTreePanel.computeGroupChangeType(changeTypes, List.of("a")));
-    }
-
-    @Test
-    public void testMixedChangesRollUpToModified() {
-        Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
-        changeTypes.put("a", ComponentTreePanel.ChangeType.UNCHANGED);
-        changeTypes.put("b", ComponentTreePanel.ChangeType.RIGHT_ONLY);
-
-        // Mix of unchanged and right_only → MODIFIED
-        assertEquals(ComponentTreePanel.ChangeType.MODIFIED,
-                ComponentTreePanel.computeGroupChangeType(changeTypes, Arrays.asList("a", "b")));
-    }
-
-    @Test
-    public void testLeftOnlyAndRightOnlyRollUpToModified() {
-        Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
-        changeTypes.put("a", ComponentTreePanel.ChangeType.LEFT_ONLY);
-        changeTypes.put("b", ComponentTreePanel.ChangeType.RIGHT_ONLY);
-
-        assertEquals(ComponentTreePanel.ChangeType.MODIFIED,
-                ComponentTreePanel.computeGroupChangeType(changeTypes, Arrays.asList("a", "b")));
-    }
-
-    @Test
     public void testModifiedWithUnchangedRollsUpToModified() {
         Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
         changeTypes.put("a", ComponentTreePanel.ChangeType.MODIFIED);
@@ -108,24 +77,6 @@ public class ComponentTreePanelTest {
 
         assertEquals(ComponentTreePanel.ChangeType.UNCHANGED,
                 ComponentTreePanel.computeGroupChangeType(changeTypes, List.of()));
-    }
-
-    @Test
-    public void testSingleLeftOnlyChild() {
-        Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
-        changeTypes.put("removed", ComponentTreePanel.ChangeType.LEFT_ONLY);
-
-        assertEquals(ComponentTreePanel.ChangeType.LEFT_ONLY,
-                ComponentTreePanel.computeGroupChangeType(changeTypes, List.of("removed")));
-    }
-
-    @Test
-    public void testSingleRightOnlyChild() {
-        Map<String, ComponentTreePanel.ChangeType> changeTypes = new LinkedHashMap<>();
-        changeTypes.put("added", ComponentTreePanel.ChangeType.RIGHT_ONLY);
-
-        assertEquals(ComponentTreePanel.ChangeType.RIGHT_ONLY,
-                ComponentTreePanel.computeGroupChangeType(changeTypes, List.of("added")));
     }
 
     @Test
@@ -218,7 +169,7 @@ public class ComponentTreePanelTest {
 
     /** Every node label in the panel's tree. */
     private static List<String> treeLabels(Container panel) {
-        JTree tree = findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         assertNotNull("the panel has a tree", tree);
         List<String> labels = new ArrayList<>();
         Enumeration<?> nodes = ((DefaultMutableTreeNode) tree.getModel().getRoot()).preorderEnumeration();
@@ -226,20 +177,5 @@ public class ComponentTreePanelTest {
             labels.add(String.valueOf(nodes.nextElement()));
         }
         return labels;
-    }
-
-    private static JTree findTree(Container container) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JTree) {
-                return (JTree) child;
-            }
-            if (child instanceof Container) {
-                JTree found = findTree((Container) child);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
     }
 }

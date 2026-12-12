@@ -21,7 +21,16 @@ import javax.swing.tree.TreeCellRenderer;
 
 import org.junit.Test;
 
-/** How each row of the component tree looks: its text, icon and colour for each kind of change. */
+/**
+ * How each row of the component tree looks: its text, icon and colour for each kind of change.
+ *
+ * <p>The icon size, icon edge and exact colour checks pin the current look on purpose, so a mutation that drops a
+ * styling call is caught. Restyling the panel means updating them.
+ *
+ * <p>The tree reuses one renderer for every row, and the base renderer keeps the font it was last given, so a font
+ * set for one row stays for the next unless the renderer sets it again. Changed rows are bold; the last two tests
+ * check that an unchanged row drawn after one is not.
+ */
 public class ComponentTreePanelRendererTest {
 
     private static final Color MODIFIED = new Color(200, 130, 0);
@@ -34,19 +43,31 @@ public class ComponentTreePanelRendererTest {
         ComponentTreePanel.ChangeType.LEFT_ONLY, ComponentTreePanel.ChangeType.RIGHT_ONLY};
 
     /**
-     * A panel with nothing changed, so building it renders no bold row. The renderer keeps the font it is
-     * given from one row to the next, so a row that was drawn bold earlier would hide a missing bold font.
+     * A panel with one component, changed on the right if asked. Building a panel draws its rows with the shared
+     * renderer, so with no change it has drawn no bold row before a test renders one.
      */
-    private static ComponentTreePanel panel() {
+    private static ComponentTreePanel panel(boolean withChange) {
         Map<String, DecomposedComponent> left = new LinkedHashMap<>();
         left.put("G/a", new DecomposedComponent("G/a", "a", "1", "G"));
-        return new ComponentTreePanel(left, new LinkedHashMap<>(left), null, null);
+        Map<String, DecomposedComponent> right = new LinkedHashMap<>(left);
+        if (withChange) {
+            right.put("G/a", new DecomposedComponent("G/a", "a", "2", "G"));
+        }
+        return new ComponentTreePanel(left, right, null, null);
     }
 
+    /** The row the panel's tree draws for value, a tree node such as {@link #component} returns. */
     private static JLabel render(ComponentTreePanel panel, Object value) {
-        JTree tree = ComponentTreePanelTreeTest.findTree(panel);
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel);
         TreeCellRenderer renderer = tree.getCellRenderer();
         return (JLabel) renderer.getTreeCellRendererComponent(tree, value, false, false, true, 0, false);
+    }
+
+    /** The row the tree draws for a node holding userObject, a ComponentNodeData or GroupNodeData. */
+    private static JLabel renderUserObject(JTree tree, Object userObject) {
+        TreeCellRenderer renderer = tree.getCellRenderer();
+        return (JLabel) renderer.getTreeCellRendererComponent(tree, new DefaultMutableTreeNode(userObject),
+                false, false, true, 0, false);
     }
 
     private static DefaultMutableTreeNode component(ComponentTreePanel.ChangeType type) {
@@ -98,7 +119,7 @@ public class ComponentTreePanelRendererTest {
 
     @Test
     public void testRowTextHasTheChangeLabelWhileLabelsAreShown() {
-        ComponentTreePanel panel = panel();
+        ComponentTreePanel panel = panel(false);
         for (ComponentTreePanel.ChangeType type : TYPES) {
             assertEquals(type.name(), "Name" + expectedSuffix(type), render(panel, component(type)).getText());
             assertEquals(type.name(), "Name" + expectedSuffix(type), render(panel, group(type)).getText());
@@ -107,8 +128,8 @@ public class ComponentTreePanelRendererTest {
 
     @Test
     public void testRowTextHasNoLabelWhenLabelsAreHidden() {
-        ComponentTreePanel panel = panel();
-        JCheckBox labels = ComponentTreePanelTreeTest.findCheckBox(panel, "Show Labels");
+        ComponentTreePanel panel = panel(false);
+        JCheckBox labels = ComponentTreePanelTestSupport.findCheckBox(panel, "Show Labels");
         labels.doClick(0);
         assertFalse(labels.isSelected());
 
@@ -120,7 +141,7 @@ public class ComponentTreePanelRendererTest {
 
     @Test
     public void testRowIconIsACircleInTheChangeColour() {
-        ComponentTreePanel panel = panel();
+        ComponentTreePanel panel = panel(false);
         for (ComponentTreePanel.ChangeType type : TYPES) {
             for (DefaultMutableTreeNode node : new DefaultMutableTreeNode[] {component(type), group(type)}) {
                 Icon icon = render(panel, node).getIcon();
@@ -136,10 +157,10 @@ public class ComponentTreePanelRendererTest {
     public void testChangedRowsAreBoldInTheChangeColour() {
         for (ComponentTreePanel.ChangeType type : new ComponentTreePanel.ChangeType[] {TYPES[1], TYPES[2], TYPES[3]}) {
             for (DefaultMutableTreeNode node : new DefaultMutableTreeNode[] {component(type), group(type)}) {
-                ComponentTreePanel panel = panel();
+                ComponentTreePanel panel = panel(false);
                 JLabel label = render(panel, node);
                 assertEquals(type.name(), expectedColor(type), label.getForeground());
-                assertEquals(type.name(), ComponentTreePanelTreeTest.findTree(panel).getFont().deriveFont(java.awt.Font.BOLD),
+                assertEquals(type.name(), ComponentTreePanelTestSupport.findTree(panel).getFont().deriveFont(java.awt.Font.BOLD),
                         label.getFont());
             }
         }
@@ -147,11 +168,11 @@ public class ComponentTreePanelRendererTest {
 
     @Test
     public void testUnchangedRowKeepsTheTreesOwnColour() {
-        ComponentTreePanel panel = panel();
+        ComponentTreePanel panel = panel(false);
         for (DefaultMutableTreeNode node : new DefaultMutableTreeNode[] {component(TYPES[0]), group(TYPES[0])}) {
             JLabel label = render(panel, node);
             // The colour the tree itself uses for text that is not selected.
-            JTree tree = ComponentTreePanelTreeTest.findTree(panel);
+            JTree tree = ComponentTreePanelTestSupport.findTree(panel);
             assertEquals(((DefaultTreeCellRenderer) tree.getCellRenderer()).getTextNonSelectionColor(), label.getForeground());
             assertEquals(tree.getFont(), label.getFont());
         }
@@ -159,7 +180,7 @@ public class ComponentTreePanelRendererTest {
 
     @Test
     public void testRowThatIsNeitherAComponentNorAGroupIsLeftAsTheTreeDraws() {
-        ComponentTreePanel panel = panel();
+        ComponentTreePanel panel = panel(false);
 
         // The invisible root holds a plain string; a bare string is not even a tree node.
         assertEquals("Components", render(panel, new DefaultMutableTreeNode("Components")).getText());
@@ -169,7 +190,7 @@ public class ComponentTreePanelRendererTest {
     @Test
     public void testIconEdgeIsSmooth() {
         // A pixel the circle only partly covers is neither the full colour nor transparent.
-        Icon icon = render(panel(), component(TYPES[1])).getIcon();
+        Icon icon = render(panel(false), component(TYPES[1])).getIcon();
         BufferedImage image = new BufferedImage(7, 7, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         icon.paintIcon(null, g, 0, 0);
@@ -178,5 +199,29 @@ public class ComponentTreePanelRendererTest {
         int alpha = new Color(image.getRGB(0, 1), true).getAlpha();
 
         assertTrue("alpha " + alpha, alpha > 0 && alpha < 255);
+    }
+
+    @Test
+    public void testUnchangedRowAfterAChangedRowIsNotBold() {
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel(false));
+        Object[][] rows = {
+            { new ComponentTreePanel.ComponentNodeData("k", "Changed", ComponentTreePanel.ChangeType.MODIFIED),
+              new ComponentTreePanel.ComponentNodeData("k", "Unchanged", ComponentTreePanel.ChangeType.UNCHANGED) },
+            { new ComponentTreePanel.GroupNodeData("Changed", ComponentTreePanel.ChangeType.MODIFIED),
+              new ComponentTreePanel.GroupNodeData("Unchanged", ComponentTreePanel.ChangeType.UNCHANGED) },
+        };
+        for (Object[] pair : rows) {
+            assertTrue("changed row is bold", renderUserObject(tree, pair[0]).getFont().isBold());
+            assertEquals("unchanged row after it", tree.getFont(), renderUserObject(tree, pair[1]).getFont());
+        }
+    }
+
+    @Test
+    public void testUnchangedRowIsNotBoldInAPanelWithChanges() {
+        // Building a panel with a change already draws its changed rows with the shared renderer.
+        JTree tree = ComponentTreePanelTestSupport.findTree(panel(true));
+        JLabel label = renderUserObject(tree,
+                new ComponentTreePanel.ComponentNodeData("k", "Unchanged", ComponentTreePanel.ChangeType.UNCHANGED));
+        assertEquals(tree.getFont(), label.getFont());
     }
 }
