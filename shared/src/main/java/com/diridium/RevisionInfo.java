@@ -12,6 +12,7 @@ public class RevisionInfo {
     private int revision; // channel/code template revision number
     private String committerName;
     private long time; // UTC, always
+    private boolean snapshot; // same revision as the row before it: a snapshot of an unchanged item
 
     public RevisionInfo() {
     }
@@ -20,9 +21,9 @@ public class RevisionInfo {
         return hash;
     }
 
-    /** How the administrators label a revision: "Rev" and the item's revision number. */
+    /** How the administrators label a revision: "Rev" and the item's revision number, marked when it is a snapshot. */
     public String getShortHash() {
-        return "Rev " + revision;
+        return "Rev " + revision + (snapshot ? " (snapshot)" : "");
     }
 
     public void setHash(String hash) {
@@ -51,5 +52,13 @@ public class RevisionInfo {
 
     public void setTime(long time) {
         this.time = time;
+    }
+
+    public boolean isSnapshot() {
+        return snapshot;
+    }
+
+    public void setSnapshot(boolean snapshot) {
+        this.snapshot = snapshot;
     }
 }

@@ -14,7 +14,9 @@ import time
 import zipfile
 
 import content as c
-from databases import PLUGIN_TABLES
+import prune
+import snapshots
+from databases import COLLATIONS, PLUGIN_TABLES
 from oie import Api
 
 
@@ -323,11 +325,17 @@ def issue_296(r, api):
 
 def fresh(r, engine, db, dbname, new_zip, **_):
     api = engine.start()
+    sn = snapshots.items_before_install(r, api)
     api = install_and_restart(r, engine, api, new_zip)
     st = history_setup(r, api)
+    if "A" in st:
+        snapshots.checks(r, api, sn, st["A"]["id"])
     api = engine.restart()
     history_verify(r, api, st)
-    check_rows(r, db, dbname, [5, 4, 0, 0])   # channel A's 2 kept rows + channel E's 3; templates T and P, 2 each
+    snapshots.after_restart(r, api, sn)
+    # channel A's 2 kept rows + channel E's 3 + channel N's 2 snapshots; templates T, P and NT, 2 each
+    check_rows(r, db, dbname, [7, 6, 0, 0])
+    prune.checks(r, api)  # after the row counts: it adds history rows
     issue_296(r, api)
     check_tables_created_once(r, engine)
     check_logs(r, engine)
@@ -433,6 +441,42 @@ def uninstall(r, engine, db, dbname, new_zip, **_):
     check_logs(r, engine)
 
 
+def collation(r, engine, db, dbname, new_zip, **_):
+    """The engine's tables and the plugin's under different collations, as after a database is restored from an
+    older server or its collation changes after the engine was installed (MySQL and SQL Server). A snapshot without
+    "Include unchanged items" tells an unchanged item by its revision in the engine's table and in its history; that
+    must not compare the two tables in one statement, which these servers refuse."""
+    old, new = COLLATIONS[db.server]
+    db.set_collation(dbname, old)
+    api = engine.start()
+    ok, detail = c.install(api, new_zip)
+    r.check(f"install {os.path.basename(new_zip)}", ok, detail)
+    engine.stop()
+    db.set_collation(dbname, new)
+    api = engine.start()
+    check_server_jar(r, engine, new_zip)
+    got = db.id_collations(dbname)
+    r.check("the engine's CHANNEL table and the plugin's channel_history have different collations",
+            got == {"CHANNEL": old, "channel_history": new}, str(got))
+    cid = c.new_id()
+    r.check("create a channel", c.create_channel(api, cid, "Collation check", "made after the plugin's tables"), "")
+    lid, tid = c.new_id(), c.new_id()
+    ok, detail = c.bulk_update(api, c.libraries(api) + [c.new_library(lid, "Collation library")])
+    r.check("create a library", ok, detail)
+    ok, detail = c.save_template(api, lid, tid, "collationCheck", "collation check")
+    r.check("create a code template", ok, detail)
+    for kind, item in (("channel", cid), ("template", tid)):
+        status, result, text = c.snapshot(api, kind, [item], False)
+        r.check(f"a {kind} saved after install is skipped as unchanged",
+                status == 200 and result is not None and result["unchanged"] == 1 and result["snapshotted"] == 0
+                and not result["failed"], f"HTTP {status}: {result or (text or '')[:300]}")
+        status, result, text = c.snapshot(api, kind, [item], True)
+        r.check(f"with unchanged items included, the {kind} is snapshotted",
+                status == 200 and result is not None and result["snapshotted"] == 1 and not result["failed"],
+                f"HTTP {status}: {result or (text or '')[:300]}")
+    check_logs(r, engine, where=" (collation)")
+
+
 def rbac(r, engine, db, dbname, new_zip, rbac_zip, **_):
     """rbac installed alongside. Every endpoint must need the engine permission it declares, and a role
     limited to some channels must see and handle only those channels' history and deleted snapshots. Admin
@@ -448,10 +492,10 @@ def rbac(r, engine, db, dbname, new_zip, rbac_zip, **_):
 
     # Live channels L1 (in the role) and L2 (not); deleted channels D1 (in the role) and D2 (not);
     # deleted code template DT.
-    ids = {key: c.new_id() for key in ("L1", "L2", "D1", "D2")}
+    ids = {key: c.new_id() for key in ("L1", "L2", "D1", "D2", "D3", "D4")}
     for key, cid in ids.items():
         r.check(f"create channel {key}", c.create_channel(api, cid, f"SCH e2e rbac {key}", "rbac"))
-    for key in ("D1", "D2"):
+    for key in ("D1", "D2", "D3", "D4"):
         c.delete_channel(api, ids[key])
     lid, tid = c.new_id(), c.new_id()
     ok, detail = c.bulk_update(api, c.libraries(api) + [c.new_library(lid, "SCH e2e rbac")])
@@ -464,16 +508,18 @@ def rbac(r, engine, db, dbname, new_zip, rbac_zip, **_):
     snapshot = {row["itemId"]: row["id"] for row in c.deleted(api, "channel")}
     r.check("admin sees the deleted channels D1 and D2", ids["D1"] in snapshot and ids["D2"] in snapshot, str(snapshot))
     r.check("admin sees the deleted code template DT", any(row.get("itemId") == tid for row in c.deleted(api, "template")))
-    if ids["D1"] not in snapshot or ids["D2"] not in snapshot:
+    if any(ids[key] not in snapshot for key in ("D1", "D2", "D3", "D4")):
         return
 
     channel_role = c.create_role(api, "SCH e2e two channels", ["viewChannels", "manageChannels"], [ids["L1"], ids["D1"]])
     template_role = c.create_role(api, "SCH e2e code templates only", ["viewCodeTemplates", "manageCodeTemplates"])
     viewer_role = c.create_role(api, "SCH e2e view channels", ["viewChannels"])
+    pruner_role = c.create_role(api, "SCH e2e prune", ["viewChannels", "manageChannels", "Prune History"],
+                                [ids["L1"], ids["D3"]])
     password = "Sch-e2e-" + c.new_id()[:12] + "!"
     users = {}
     for name, role in (("sch-e2e-channels", channel_role), ("sch-e2e-templates", template_role),
-                       ("sch-e2e-viewer", viewer_role)):
+                       ("sch-e2e-viewer", viewer_role), ("sch-e2e-pruner", pruner_role)):
         user_id = c.create_user(api, name, password)
         c.assign_role(api, user_id, role)
         users[name] = Api(engine.port, name, password)
@@ -528,6 +574,9 @@ def rbac(r, engine, db, dbname, new_zip, rbac_zip, **_):
     r.check("view-only user: reverting channel L2 is refused", status == 403, f"HTTP {status}")
     status, rows = c.deleted_status(viewer, "channel")
     r.check("view-only user: deleted channels are refused", status == 403, f"HTTP {status}")
+
+    snapshots.rbac_checks(r, api, (restricted, templates_only, viewer), ids)
+    prune.rbac_checks(r, api, (restricted, templates_only, viewer, users["sch-e2e-pruner"]), ids, snapshot)
 
     status, text = c.deleted_content_status(api, "channel", snapshot[ids["D2"]])
     r.check("admin still reads D2's snapshot", status == 200 and ids["D2"] in text, f"HTTP {status}")

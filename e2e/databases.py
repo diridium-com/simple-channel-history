@@ -27,6 +27,13 @@ IMAGES = {
 }
 KINDS = ("derby", "postgres", "mysql", "sqlserver", "sqlserver-ms", "oracle")
 
+# The collation scenario: the engine's tables are created under the first collation and the plugin's under the
+# second. One statement comparing a column of each fails on these two servers (measured 2026-12-12). On MySQL
+# this is a 5.7 database restored into 8.x: its tables keep utf8mb4_general_ci, and new ones get 8.x's default.
+COLLATIONS = {"mysql": ("utf8mb4_general_ci", "utf8mb4_0900_ai_ci"),
+              "sqlserver": ("SQL_Latin1_General_CP1_CI_AS", "Latin1_General_100_CI_AS")}
+COLLATION_KINDS = ("mysql", "sqlserver", "sqlserver-ms")
+
 
 def docker(*args, check=True, timeout=600):
     result = subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout)
@@ -149,6 +156,33 @@ class Database:
         else:
             q = f"SELECT count(*) FROM user_tables WHERE table_name IN ({names.upper()})"
         return self._scalar(name, q)
+
+    # ---------- collations, for the collation scenario
+
+    def set_collation(self, name, collation):
+        """Sets a database's default collation, which tables created afterwards take. SQL Server needs the
+        database to itself for this, so the engine must be stopped."""
+        if self.server == "mysql":
+            self._sql(f"ALTER DATABASE {name} CHARACTER SET utf8mb4 COLLATE {collation}")
+        elif self.server == "sqlserver":
+            self._sql(f"ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE; "
+                      f"ALTER DATABASE {name} COLLATE {collation}; ALTER DATABASE {name} SET MULTI_USER")
+        else:
+            raise ValueError(f"no collation scenario for {self.kind}")
+
+    def id_collations(self, name):
+        """The collations of CHANNEL.ID (the engine's table) and channel_history.channel_id (the plugin's)."""
+        if self.server == "mysql":
+            q = ("SELECT CONCAT(TABLE_NAME, '=', COLLATION_NAME) FROM information_schema.COLUMNS "
+                 f"WHERE TABLE_SCHEMA = '{name}' AND ((TABLE_NAME = 'CHANNEL' AND COLUMN_NAME = 'ID') "
+                 "OR (TABLE_NAME = 'channel_history' AND COLUMN_NAME = 'channel_id'))")
+            lines = self._sql(q).stdout.split()
+        else:
+            q = ("SELECT t.name + '=' + c.collation_name FROM sys.columns c JOIN sys.tables t "
+                 "ON c.object_id = t.object_id WHERE (t.name = 'CHANNEL' AND c.name = 'ID') "
+                 "OR (t.name = 'channel_history' AND c.name = 'channel_id')")
+            lines = self._sql(q, database=name).stdout.split()
+        return dict(line.split("=", 1) for line in lines if "=" in line)
 
     # ---------- SQL through each image's own client
 

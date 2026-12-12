@@ -11,9 +11,10 @@
 import { formatRevisionTime, formatDateTime, allows, TASKS } from './schi-core.js';
 import { openDiff } from './diff-window.js';
 
-// How the administrators label a revision: "Rev" and the item's revision number (RevisionInfo.getShortHash).
+// How the administrators label a revision: "Rev" and the item's revision number, marked when it is a
+// snapshot (RevisionInfo.getShortHash). The server decides which rows are snapshots.
 function shortHash(rev) {
-    return `Rev ${rev.revision}`;
+    return `Rev ${rev.revision}${rev.snapshot === true || rev.snapshot === 'true' ? ' (snapshot)' : ''}`;
 }
 
 // Diff header label: "Old - Rev 3 (user: admin, time: 2026-01-02 14:23)".
