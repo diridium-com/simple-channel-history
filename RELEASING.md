@@ -20,7 +20,7 @@ CI builds the committed files as they are, the same way the signed build does.
 
 ## 2. Tag
 
-Tag a commit on `main` whose CI run passed, the e2e jobs included. The release workflow runs the unit tests only, so a commit that never passed CI would ship without having run in a real engine.
+Tag a commit on `main` whose CI run passed, the e2e jobs included. The release workflow runs the unit tests only, so its release job refuses a tag on a commit that isn't on `main` or has no passing Build run on `main`, before any release asset is uploaded.
 
 ```bash
 git tag vX.Y.Z && git push origin vX.Y.Z
@@ -31,7 +31,7 @@ git tag vX.Y.Z && git push origin vX.Y.Z
 If the release workflow fails, or the draft turns out wrong before anyone publishes it, delete the draft and the tag and tag again. Nobody has an unpublished version, so it keeps its number:
 
 ```bash
-gh release delete vX.Y.Z --yes          # the draft only; never a published release
+gh release delete vX.Y.Z --yes          # the draft only, if one was made; never a published release
 git push origin :refs/tags/vX.Y.Z
 git tag -d vX.Y.Z
 # fix on main, wait for its CI, then tag again

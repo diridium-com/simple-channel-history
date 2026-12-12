@@ -21,8 +21,8 @@
 # Two jobs, so the token that can write to the repository never shares a job with the
 # build. The build job runs Maven, npm and every package they pull in with a read-only
 # token, and uploads the zip. The release job holds the write token and runs only the
-# steps below it: no checkout, no build tools and no action, just gh to download that zip
-# and create or update the draft.
+# steps below it: no checkout, no build tools and no action, just gh to check that the tag
+# is on main with a passing Build run, download that zip and create or update the draft.
 
 name: Release
 
@@ -58,7 +58,6 @@ jobs:
         id: ver
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          HELP=org.apache.maven.plugins:maven-help-plugin:3.5.1
           check() {
             if [ "$2" != "$VERSION" ]; then
               echo "::error::Tag ${GITHUB_REF_NAME} is version ${VERSION}, but $1 says '$2'."
@@ -66,11 +65,13 @@ jobs:
             fi
           }
           FAILED=0
-          check "pom.xml <revision>" "$(mvn -q -N "$HELP:evaluate" -Dexpression=revision -DforceStdout)"
+          # Read first: a Maven failure stops the step here with Maven's output, not as a mismatch.
+          REVISION="$(scripts/pom-value.sh revision)"
+          check "pom.xml <revision>" "$REVISION"
           check "oie.json version" "$(jq -r .version oie.json)"
           # The engine loads a plugin only on the exact version in plugin.xml's mirthVersion (the
           # pom's plugin.supported.mc.versions), so the store listing must say exactly that version too.
-          ENGINE="$(mvn -q -N "$HELP:evaluate" -Dexpression=plugin.supported.mc.versions -DforceStdout)"
+          ENGINE="$(scripts/pom-value.sh plugin.supported.mc.versions)"
           for field in minEngineVersion maxEngineVersion; do
             got="$(jq -r ".$field" oie.json)"
             if [ "$got" != "$ENGINE" ]; then
@@ -87,18 +88,25 @@ jobs:
       - name: Resolve the engine version from the POM
         id: engine
         run: |
-          MC_VERSION="$(mvn -q -N org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=mc.version -DforceStdout)"
+          MC_VERSION="$(scripts/pom-value.sh mc.version)"
           if [ -z "$MC_VERSION" ]; then
             echo "::error::Could not read mc.version from pom.xml"
             exit 1
           fi
           echo "mc_version=$MC_VERSION" >> "$GITHUB_OUTPUT"
+          # The cache key carries the pinned SHA-256 too, so a corrected pin starts a new cache.
+          DIST_SHA256="$(scripts/pom-value.sh oie.dist.sha256)"
+          if [[ ! "$DIST_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::pom.xml oie.dist.sha256 is '${DIST_SHA256}', not a SHA-256"
+            exit 1
+          fi
+          echo "dist_sha256=$DIST_SHA256" >> "$GITHUB_OUTPUT"
 
       - name: Cache OIE distribution
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .oie-dist
-          key: oie-dist-${{ steps.engine.outputs.mc_version }}
+          key: oie-dist-${{ steps.engine.outputs.mc_version }}-${{ steps.engine.outputs.dist_sha256 }}
 
       # The same script build.yml and local builds use: it checks the distribution against
       # the SHA-256 in the POM before installing the engine jars from it.
@@ -171,6 +179,25 @@ jobs:
       GH_REPO: ${{ github.repository }}
       ASSET: ${{ needs.build.outputs.asset }}
     steps:
+      # RELEASING.md step 2: tag a commit on main whose Build run passed, e2e included. Checked here, where
+      # the token can already read workflow runs, before any release asset is uploaded. Only a push run on
+      # main counts: a pull request's run tested a merge commit, not this one.
+      - name: Check the tag is on main and passed Build
+        run: |
+          STATUS="$(gh api "repos/${GH_REPO}/compare/main...${GITHUB_SHA}" --jq .status)"
+          if [ "$STATUS" != "identical" ] && [ "$STATUS" != "behind" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} points at ${GITHUB_SHA}, which is not on main (compare status: ${STATUS}). Tag a commit on main."
+            exit 1
+          fi
+          PASSED="$(gh run list --workflow build.yml --commit "$GITHUB_SHA" --event push --branch main \
+            --status success --json databaseId --jq length)"
+          # Fails closed: anything but a positive number refuses the tag.
+          if ! [ "$PASSED" -gt 0 ] 2>/dev/null; then
+            echo "::error::No passing Build run on main for ${GITHUB_SHA} (found '${PASSED}'). If it is still running, wait for it to pass, then delete the tag and tag again (RELEASING.md step 2)."
+            exit 1
+          fi
+          echo "${GITHUB_SHA} is on main and has ${PASSED} passing Build run(s)."
+
       - name: Download the release asset and checksum
         run: |
           gh run download "$GITHUB_RUN_ID" --name release-zip --dir out
