@@ -80,7 +80,7 @@ class Api:
             return status, ET.fromstring(text).text or ""
         return status, text
 
-    def multipart(self, path, parts, query=None):
+    def multipart(self, path, parts, query=None, timeout=300):
         """POST multipart/form-data. parts: list of (name, filename or None, content type, bytes or str)."""
         boundary = "----sch-e2e-" + uuid.uuid4().hex
         chunks = []
@@ -92,4 +92,4 @@ class Api:
             chunks.append(b"\r\n")
         chunks.append(f"--{boundary}--\r\n".encode("utf-8"))
         return self.request("POST", path, b"".join(chunks),
-                            content_type=f"multipart/form-data; boundary={boundary}", query=query)
+                            content_type=f"multipart/form-data; boundary={boundary}", query=query, timeout=timeout)

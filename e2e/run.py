@@ -12,10 +12,12 @@ Needs Java 17 (JAVA_HOME or --java-home) for the engine and Docker for every dat
 
 Scenarios: fresh (the full history checks plus the OIE #296 record), one upgrade per entry in
 upgrade-sources.txt, uninstall, rbac (the release in rbac-source.txt installed alongside, with
-restricted roles), and on MySQL and SQL Server collation (the engine's tables and the plugin's under
-different collations). An upgrade from a release built for an older engine starts on that engine, whose
-tarball engines.txt names, and upgrades the engine before installing the zip under test. Each
-download is checked against its pinned SHA-256. --download-cache (or E2E_DOWNLOAD_CACHE) names folders,
+restricted roles), chunks (snapshots and prunes big enough to split into chunks, e2e/chunking.py; not on
+Oracle), and on MySQL and SQL Server collation (the engine's tables and the plugin's under different
+collations). --scenarios runs only the named scenarios and --skip leaves some out; either may name a
+scenario that doesn't run on this database. An upgrade from a release built for an older engine starts
+on that engine, whose tarball engines.txt names, and upgrades the engine before installing the zip
+under test. Each download is checked against its pinned SHA-256. --download-cache (or E2E_DOWNLOAD_CACHE) names folders,
 separated by os.pathsep, to take those files from before downloading them; a download is stored in the
 first (e2e/downloads.py). CI fills one with e2e/prefetch.py and keeps it between runs.
 
@@ -47,7 +49,8 @@ def main():
     parser.add_argument("--work", required=True, help="a directory that does not exist yet")
     parser.add_argument("--java-home", default=os.environ.get("JAVA_HOME"))
     parser.add_argument("--scenarios", default="all",
-                        help="comma separated: fresh, upgrade-<version>, uninstall, rbac, collation")
+                        help="comma separated: fresh, upgrade-<version>, uninstall, rbac, chunks, collation")
+    parser.add_argument("--skip", default="", help="comma separated scenarios to leave out of the run")
     parser.add_argument("--label-as", help="install the zips relabelled for this engine version")
     parser.add_argument("--download-cache", default=os.environ.get("E2E_DOWNLOAD_CACHE"),
                         help=f"folders to take downloads from first, separated by '{os.pathsep}'; "
@@ -63,15 +66,34 @@ def main():
     for version, digest, url in sources("rbac-source.txt"):
         plan.append(("rbac", scenarios.rbac, {"arg": "rbac_zip", "digest": digest, "url": url,
                                               "file": f"rbac-{version}.zip"}))
+    elsewhere = set()  # scenarios that don't run on this database, which --scenarios and --skip may still name
+    # The chunks scenario leaves Oracle out: the Oracle these tests run accepts more than 1,000 values in an IN list,
+    # so it couldn't catch a chunk that grew too big (design notes, Snapshots). Revisit if the tests move to Oracle
+    # 19c, which allows 1,000.
+    if args.db == "oracle":
+        elsewhere.add("chunks")
+    else:
+        plan.append(("chunks", scenarios.chunks, {}))
     if args.db in COLLATION_KINDS:
         plan.append(("collation", scenarios.collation, {}))
+    else:
+        elsewhere.add("collation")
+    known = [p[0] for p in plan] + sorted(elsewhere)
     if args.scenarios != "all":
         wanted = set(args.scenarios.split(","))
-        unknown = wanted - {p[0] for p in plan}
+        unknown = wanted - set(known)
         if unknown:
-            # A mistyped name would otherwise run nothing and exit 0.
-            parser.error(f"unknown scenario(s) {', '.join(sorted(unknown))}; known: {', '.join(p[0] for p in plan)}")
+            parser.error(f"unknown scenario(s) {', '.join(sorted(unknown))}; known: {', '.join(known)}")
         plan = [p for p in plan if p[0] in wanted]
+    if args.skip:
+        skipped = set(args.skip.split(","))
+        unknown = skipped - set(known)
+        if unknown:
+            parser.error(f"--skip names unknown scenario(s) {', '.join(sorted(unknown))}; known: {', '.join(known)}")
+        plan = [p for p in plan if p[0] not in skipped]
+    if not plan:
+        # A run of nothing would otherwise exit 0.
+        parser.error(f"no scenario left to run on {args.db}")
     os.makedirs(args.work)
     os.makedirs(os.path.join(args.work, "downloads"))
     os.makedirs(os.path.join(args.work, "relabelled"))

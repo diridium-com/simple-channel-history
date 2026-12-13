@@ -13,6 +13,7 @@ import re
 import time
 import zipfile
 
+import chunking
 import content as c
 import prune
 import snapshots
@@ -439,6 +440,15 @@ def uninstall(r, engine, db, dbname, new_zip, **_):
     r.check("after reinstall: a new save is recorded",
             c.update_channel(api, cid, "SCH e2e X", "v3") and len(c.history_ids(api, "channel", cid)) == 1)
     check_logs(r, engine)
+
+
+def chunks(r, engine, db, dbname, new_zip, **_):
+    """Snapshots and prunes that need more than one chunk (e2e/chunking.py), in a database of their own so the
+    fresh scenario's exact row counts aren't disturbed."""
+    api = engine.start()
+    api = install_and_restart(r, engine, api, new_zip)
+    chunking.checks(r, api)
+    check_logs(r, engine, where=" (chunks)")
 
 
 def collation(r, engine, db, dbname, new_zip, **_):

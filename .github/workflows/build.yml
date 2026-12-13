@@ -153,8 +153,9 @@ jobs:
 
   # Installs the zip into the released OIE engine through its own installer, the way a
   # user would, and runs the scenarios in e2e/run.py: fresh install, upgrade from each
-  # release in e2e/upgrade-sources.txt, uninstall, and rbac (the release in
-  # e2e/rbac-source.txt installed alongside). One job per database and Java: the engine runs
+  # release in e2e/upgrade-sources.txt, uninstall, rbac (the release in
+  # e2e/rbac-source.txt installed alongside), chunks (not on Oracle) and, on MySQL and SQL
+  # Server, collation. One job per database and Java: the engine runs
   # on 17 and on 21, the Java the OIE 4.7.0 installers bundle.
   e2e:
     needs: build
@@ -212,6 +213,7 @@ jobs:
       - name: Run the e2e scenarios
         env:
           DB: ${{ matrix.db }}
+          JAVA: ${{ matrix.java }}
           OIE_TARBALL: ${{ needs.build.outputs.tarball }}
           LABEL_AS: ${{ needs.build.outputs.label_as }}
           PYTHONDONTWRITEBYTECODE: '1'
@@ -223,8 +225,12 @@ jobs:
           fi
           relabel=()
           if [ -n "$LABEL_AS" ]; then relabel=(--label-as "$LABEL_AS"); fi
+          # The chunks scenario runs on Java 17 only, to keep the Java 21 jobs short. If the matrix drops 17,
+          # run it on the lowest Java left.
+          skip=()
+          if [ "$JAVA" != "17" ]; then skip=(--skip chunks); fi
           python3 e2e/run.py --db "$DB" --zip "${zips[0]}" --tarball ".oie-dist/$OIE_TARBALL" --work "$RUNNER_TEMP/e2e" \
-            --download-cache .e2e-downloads "${relabel[@]}"
+            --download-cache .e2e-downloads "${relabel[@]}" "${skip[@]}"
 
       - name: Upload engine logs
         if: always()
