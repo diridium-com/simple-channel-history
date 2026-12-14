@@ -212,7 +212,7 @@ def remove_template_ref(lib, tid):
             templates.remove(ref)
 
 
-def bulk_update(api, libs, updated=(), removed_library_ids=(), removed_template_ids=(), override=False):
+def bulk_update(api, libs, updated=(), removed_library_ids=(), removed_template_ids=(), override=False, timeout=300):
     """POST /codeTemplateLibraries/_bulkUpdate. Returns (ok, detail)."""
     def as_list(elements):
         return "<list>" + "".join(_xml(e) for e in elements) + "</list>"
@@ -225,7 +225,7 @@ def bulk_update(api, libs, updated=(), removed_library_ids=(), removed_template_
              ("updatedCodeTemplates", None, "application/xml", as_list(updated)),
              ("removedCodeTemplateIds", None, "application/xml", as_set(removed_template_ids))]
     status, text = api.multipart("/codeTemplateLibraries/_bulkUpdate", parts,
-                                 query={"override": "true" if override else "false"})
+                                 query={"override": "true" if override else "false"}, timeout=timeout)
     if status != 200:
         return False, f"HTTP {status}: {text[:300]}"
     root = ET.fromstring(text)
