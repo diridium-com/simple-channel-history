@@ -4,7 +4,8 @@
  * ones: one request per type, as the server copies in the database and splits a long list itself.
  */
 
-import { makeApi, describeFailure, progressText } from './schi-core.js';
+import { makeApi } from './schi-core.js';
+import { describeFailure, requestFailure, progressText, snapshotSummary, SNAPSHOTS_DESCRIPTION } from './ui-text.js';
 import {
     TYPE_CHANNEL, TYPE_CODE_TEMPLATE, nameResolver, useItemList, ItemListControls, ItemListErrors, ItemListTable
 } from './item-list.jsx';
@@ -20,7 +21,7 @@ export function createSnapshotsPanel(platform) {
         const [outcome, setOutcome] = React.useState(null);     // { text, failed: [] } after a run
         const running = progress !== null;
         const runningRef = React.useRef(false);
-        const list = useItemList(platform, api, { busy: running, noPermission: "You don't have permission to snapshot channels or code templates." });
+        const list = useItemList(platform, api, { busy: running });
         const { load, selectedItems } = list;
 
         // Tells the tab to keep the sub-tab buttons disabled while a snapshot runs.
@@ -55,7 +56,6 @@ export function createSnapshotsPanel(platform) {
                 [TYPE_CHANNEL, 'Channels', (ids) => api.snapshotChannels(ids, includeUnchanged)],
                 [TYPE_CODE_TEMPLATE, 'Code templates', (ids) => api.snapshotCodeTemplates(ids, includeUnchanged)]
             ];
-            const withName = nameResolver(chosen);
             let snapshotted = 0, unchanged = 0;
             const failed = [];
             setProgress(progressText('Snapshotting', total));
@@ -66,12 +66,12 @@ export function createSnapshotsPanel(platform) {
                     const r = await send(ids);
                     snapshotted += r.snapshotted;
                     unchanged += r.unchanged;
-                    failed.push(...r.failed.map(withName));
+                    failed.push(...r.failed.map(nameResolver(chosen, type)));
                 } catch (e) {
-                    failed.push(`${label}: ${describeFailure(e)}`);
+                    failed.push(requestFailure(label, describeFailure(e)));
                 }
             }
-            const text = includeUnchanged ? `${snapshotted} snapshotted.` : `${snapshotted} snapshotted, ${unchanged} already up to date.`;
+            const text = snapshotSummary(snapshotted, unchanged, includeUnchanged);
             setOutcome({ text, failed });
             if (failed.length) toast(`${text} ${failed.length} failed.`, 'error');
             else toast(text, 'success');
@@ -79,12 +79,7 @@ export function createSnapshotsPanel(platform) {
 
         return (
             <div className="p-4" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minHeight: 0 }}>
-                <div className="text-text-dim" style={{ fontSize: 12 }}>
-                    The list shows every channel and code template with the date of its newest history row, how many
-                    history rows it has and how many revisions. Hover over a heading to see what each count means.
-                    Select items and click Snapshot to write a history row for each as it is now. An item whose history
-                    already has a row for its current revision is skipped unless Include unchanged items is ticked.
-                </div>
+                <div className="text-text-dim" style={{ fontSize: 12 }}>{SNAPSHOTS_DESCRIPTION}</div>
                 <ItemListControls platform={platform} list={list} busy={running}>
                     <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
                         <input type="checkbox" checked={includeUnchanged} disabled={running}

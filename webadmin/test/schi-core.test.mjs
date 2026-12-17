@@ -2,8 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    idSetXml, pruneParams, normalizePruneResult, normalizeSnapshotResult, describeFailure, purgedText, listItem,
-    HISTORY_ROWS_TIP, REVISIONS_TIP, progressText, asSentence
+    idSetXml, pruneParams, normalizePruneResult, normalizeSnapshotResult, listItem, makeApi
 } from '../web/schi-core.js';
 
 test('idSetXml escapes all five XML entities', () => {
@@ -71,20 +70,6 @@ test('normalizePruneResult: missing, empty and string-number input', () => {
     assert.deepEqual(normalizePruneResult({ rows: '12', items: '3' }), { rows: 12, items: 3, failed: [] });
 });
 
-test('describeFailure: 403 in words, anything else as its message', () => {
-    assert.equal(describeFailure({ status: 403, message: 'Forbidden' }), 'You are not authorized.');
-    assert.equal(describeFailure({ status: 500, message: 'Server error' }), 'Server error');
-    assert.equal(describeFailure(new Error('network down')), 'network down');
-    assert.equal(describeFailure(new Error('')), 'unknown error');
-    assert.equal(describeFailure(undefined), 'unknown error');
-});
-
-test('purgedText: all purged, or fewer than selected', () => {
-    assert.equal(purgedText(3, 3), 'Purged 3 snapshots.');
-    assert.equal(purgedText(2, 5), '2 of 5 snapshots purged. The others were already purged.');
-    assert.equal(purgedText(0, 2), '0 of 2 snapshots purged. The others were already purged.');
-});
-
 test('listItem: the date and both counts become numbers, so they sort as numbers', () => {
     const item = listItem({ itemId: 'A', name: 'Alpha', lastHistoryDate: '1765400000000', historyRows: '12', revisions: '9' }, 'Channel');
     assert.deepEqual(item, { itemId: 'A', name: 'Alpha', type: 'Channel', lastHistoryDate: 1765400000000, historyRows: 12, revisions: 9 });
@@ -97,20 +82,15 @@ test('listItem: missing or empty values are 0', () => {
     assert.equal(listItem({ historyRows: '', revisions: 'x' }, 'Channel').revisions, 0);
 });
 
-test('the count tooltips say what each column counts', () => {
-    assert.match(HISTORY_ROWS_TIP, /snapshots included/);
-    assert.match(REVISIONS_TIP, /Keep the newest N revisions/);
-});
-
-test('progressText counts items in the right form', () => {
-    assert.equal(progressText('Snapshotting', 1), 'Snapshotting 1 item...');
-    assert.equal(progressText('Pruning', 12), 'Pruning 12 items...');
-    assert.equal(progressText('Checking', 0), 'Checking 0 items...');
-});
-
-test('asSentence ends a part with a full stop unless it already has closing punctuation', () => {
-    assert.equal(asSentence('Channels: You are not authorized'), 'Channels: You are not authorized.');
-    assert.equal(asSentence('Channels: You are not authorized.'), 'Channels: You are not authorized.');
-    assert.equal(asSentence('Really?'), 'Really?');
-    assert.equal(asSentence('Stop!'), 'Stop!');
+test('the multi-purge requests have no time limit, like a snapshot and a prune', async () => {
+    const calls = [];
+    const api = makeApi({ post: async (path, body, options) => { calls.push({ path, body, options }); return 1; } });
+    await api.purgeDeletedChannels([1, 2]);
+    await api.purgeDeletedCodeTemplates([3]);
+    assert.equal(calls.length, 2);
+    for (const c of calls) {
+        assert.equal(c.options.timeoutMs, null);
+        assert.equal(c.options.contentType, 'application/xml');
+    }
+    assert.equal(calls[0].body, '<set><long>1</long><long>2</long></set>');
 });

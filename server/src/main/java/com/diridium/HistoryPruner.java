@@ -38,11 +38,13 @@ class HistoryPruner {
 
     /** What decides which rows go: the newest {@code keep} revisions stay, or rows older than {@code before} go. */
     static final class Rule {
-        private final String kind;
+        private enum Kind { KEEP_NEWEST, OLDER_THAN_DATE }
+
+        private final Kind kind;
         private final int keep;
         private final long before;
 
-        private Rule(String kind, int keep, long before) {
+        private Rule(Kind kind, int keep, long before) {
             this.kind = kind;
             this.keep = keep;
             this.before = before;
@@ -57,26 +59,26 @@ class HistoryPruner {
                 if (keep < 1) {
                     throw new IllegalArgumentException("Rule keepRevisions needs keep of at least 1; nothing was pruned.");
                 }
-                return new Rule(KEEP_REVISIONS, keep, 0);
+                return new Rule(Kind.KEEP_NEWEST, keep, 0);
             }
             if (OLDER_THAN.equals(rule)) {
                 if (before <= 0) {
                     throw new IllegalArgumentException("Rule olderThan needs before above 0; nothing was pruned.");
                 }
-                return new Rule(OLDER_THAN, 0, before);
+                return new Rule(Kind.OLDER_THAN_DATE, 0, before);
             }
             throw new IllegalArgumentException("Rule must be " + KEEP_REVISIONS + " or " + OLDER_THAN + "; nothing was pruned.");
         }
 
         /** For the event log. The date is an instant in UTC, so it reads the same whatever the server's time zone. */
         String describe() {
-            return KEEP_REVISIONS.equals(kind) ? "keep the newest " + keep + " revisions"
+            return kind == Kind.KEEP_NEWEST ? "keep the newest " + keep + " revisions"
                     : "older than " + Instant.ofEpochMilli(before);
         }
 
         /** True for "keep the newest N revisions", false for "older than a date". */
         boolean keepsRevisions() {
-            return KEEP_REVISIONS.equals(kind);
+            return kind == Kind.KEEP_NEWEST;
         }
 
         /** For keepRevisions: how many of the newest revisions to keep. */
@@ -118,25 +120,25 @@ class HistoryPruner {
     record Pruned(PruneResult result, List<String> names) {
     }
 
-    /** What one run returns: the result, and the IDs of the items that lost rows (none for a preview). */
+    /** What a prune returns: the result, and the IDs of the items that lost rows. */
     private record Run(PruneResult result, Set<String> itemIds) {
     }
 
     PruneResult previewChannels(Collection<String> ids, Rule rule) {
-        return run(ids, rule, null, "getChannelPruneRows", null).result();
+        return preview(ids, rule, "getChannelPruneRows");
     }
 
     PruneResult previewCodeTemplates(Collection<String> ids, Rule rule) {
-        return run(ids, rule, null, "getCodeTemplatePruneRows", null).result();
+        return preview(ids, rule, "getCodeTemplatePruneRows");
     }
 
     Pruned pruneChannels(Collection<String> ids, Rule rule) {
-        Run run = run(ids, rule, channelController, "getChannelPruneRows", "deleteChannelHistoryRows");
+        Run run = prune(ids, rule, channelController, "getChannelPruneRows", "deleteChannelHistoryRows");
         return new Pruned(run.result(), names(run.itemIds(), "getChannelNames"));
     }
 
     Pruned pruneCodeTemplates(Collection<String> ids, Rule rule) {
-        Run run = run(ids, rule, codeTemplateController, "getCodeTemplatePruneRows", "deleteCodeTemplateHistoryRows");
+        Run run = prune(ids, rule, codeTemplateController, "getCodeTemplatePruneRows", "deleteCodeTemplateHistoryRows");
         return new Pruned(run.result(), names(run.itemIds(), "getCodeTemplateNames"));
     }
 
@@ -147,14 +149,14 @@ class HistoryPruner {
     private static List<String> names(Set<String> itemIds, String namesStatement) {
         Map<String, String> found = new HashMap<>();
         try {
-            for (List<String> chunk : HistorySnapshots.chunks(itemIds)) {
+            for (List<String> chunk : Chunks.of(itemIds)) {
                 for (Map<String, Object> row : SqlConfig.getInstance().getSqlSessionManager()
                         .<Map<String, Object>>selectList(stmt(namesStatement), idParams(chunk))) {
                     found.put(((String) row.get("id")).trim(), (String) row.get("name"));
                 }
             }
         } catch (Exception e) {
-            log.warn("Could not look up the names of the pruned items; the event names them by ID", e);
+            log.error("Could not look up the names of the pruned items; the event names them by ID", e);
         }
         return namesInOrder(itemIds, found);
     }
@@ -168,34 +170,41 @@ class HistoryPruner {
         return names;
     }
 
-    /**
-     * @param engineLock null for a preview, which reads without a transaction or the lock
-     * @param deleteStatement null for a preview
-     */
-    private static Run run(Collection<String> ids, Rule rule, Object engineLock, String rowsStatement,
+    /** Counts what the rule would delete. Reads without a transaction or the lock, and deletes nothing. */
+    private static PruneResult preview(Collection<String> ids, Rule rule, String rowsStatement) {
+        PruneResult result = new PruneResult();
+        for (List<String> chunk : Chunks.of(ids, PRUNE_CHUNK_SIZE)) {
+            try {
+                PruneRules.Selection selection = PruneRules.select(
+                        rows(SqlConfig.getInstance().getSqlSessionManager().selectList(stmt(rowsStatement), idParams(chunk))),
+                        rule);
+                result.setRows(result.getRows() + selection.ids().size());
+                result.setItems(result.getItems() + selection.items());
+            } catch (Exception e) {
+                failed(result, chunk, "Preview of a prune", e);
+            }
+        }
+        return result;
+    }
+
+    private static Run prune(Collection<String> ids, Rule rule, Object engineLock, String rowsStatement,
             String deleteStatement) {
         PruneResult result = new PruneResult();
         Set<String> itemIds = new LinkedHashSet<>();
-        for (List<String> chunk : HistorySnapshots.chunks(ids, PRUNE_CHUNK_SIZE)) {
+        for (List<String> chunk : Chunks.of(ids, PRUNE_CHUNK_SIZE)) {
             try {
-                if (deleteStatement == null) {
-                    PruneRules.Selection selection = PruneRules.select(
-                            rows(SqlConfig.getInstance().getSqlSessionManager().selectList(stmt(rowsStatement), idParams(chunk))),
-                            rule);
-                    result.setRows(result.getRows() + selection.ids().size());
-                    result.setItems(result.getItems() + selection.items());
-                } else {
-                    itemIds.addAll(pruneChunk(chunk, rule, result, engineLock, rowsStatement, deleteStatement));
-                }
+                itemIds.addAll(pruneChunk(chunk, rule, result, engineLock, rowsStatement, deleteStatement));
             } catch (Exception e) {
-                // ERROR, as stock OIE logs nothing below it. A prune chunk's transaction was rolled back: nothing of it deleted.
-                log.error("{} of {} items failed", deleteStatement == null ? "Preview of a prune" : "Prune", chunk.size(), e);
-                for (String id : chunk) {
-                    result.getFailed().add(id + ": " + HistorySnapshots.reason(e));
-                }
+                failed(result, chunk, "Prune", e); // the chunk's transaction was rolled back: nothing of it deleted
             }
         }
         return new Run(result, itemIds);
+    }
+
+    /** ERROR, as stock OIE logs nothing below it; each of the chunk's items is reported with the root cause. */
+    private static void failed(PruneResult result, List<String> chunk, String what, Exception e) {
+        log.error("{} of {} items failed", what, chunk.size(), e);
+        Chunks.addFailures(result.getFailed(), chunk, e);
     }
 
     private static Map<String, Object> idParams(List<?> ids) {
@@ -230,7 +239,7 @@ class HistoryPruner {
                 PruneRules.Selection selection = PruneRules.select(
                         rows(session.selectList(stmt(rowsStatement), idParams(chunk))), rule);
                 int rows = 0;
-                for (List<Long> part : HistorySnapshots.chunks(selection.ids())) {
+                for (List<Long> part : Chunks.of(selection.ids())) {
                     rows += session.delete(stmt(deleteStatement), idParams(part));
                 }
                 session.commit();
@@ -245,6 +254,15 @@ class HistoryPruner {
 
     // ========== Purge several deleted items ==========
 
+    /**
+     * Held from the lookup to the delete of every purge, single or several, so a purge's event names only the
+     * snapshots it deleted: no other purge on this engine deletes one in between.
+     */
+    // ponytail: one lock per engine, held across database calls that have no query timeout, so a purge stuck in the
+    // database holds up every other purge on the engine; if a purge is ever seen waiting on one that never finishes,
+    // set a query timeout on the purge statements or take the lock with a timeout.
+    static final Object PURGE_LOCK = new Object();
+
     /** The deleted channel snapshots among these row IDs, by row ID, with the channel's ID and name. */
     Map<Long, DeletedItemInfo> findDeletedChannels(Collection<Long> ids) {
         return findDeleted(ids, "getDeletedChannelsByIds", "channelId");
@@ -256,7 +274,7 @@ class HistoryPruner {
 
     private static Map<Long, DeletedItemInfo> findDeleted(Collection<Long> ids, String statement, String itemKey) {
         Map<Long, DeletedItemInfo> found = new LinkedHashMap<>();
-        for (List<Long> chunk : HistorySnapshots.chunks(ids)) {
+        for (List<Long> chunk : Chunks.of(ids)) {
             Map<String, Object> params = new HashMap<>();
             params.put("ids", chunk);
             for (Map<String, Object> row : SqlConfig.getInstance().getSqlSessionManager()
@@ -271,7 +289,10 @@ class HistoryPruner {
         return found;
     }
 
-    /** @return the rows deleted. One statement per chunk, so a chunk is all or nothing. */
+    /**
+     * @return the rows deleted. One statement per chunk, all in one transaction: a failure deletes nothing, so the
+     *         request reports it as a whole.
+     */
     int purgeDeletedChannels(Collection<Long> ids) {
         return purge(ids, "purgeDeletedChannels");
     }
@@ -281,14 +302,18 @@ class HistoryPruner {
     }
 
     private static int purge(Collection<Long> ids, String statement) {
-        int purged = 0;
-        for (List<Long> chunk : HistorySnapshots.chunks(ids)) {
-            Map<String, Object> params = new HashMap<>();
-            params.put("ids", chunk);
-            purged += SqlConfig.getInstance().getSqlSessionManager().delete(stmt(statement), params);
+        SqlSession session = SqlConfig.getInstance().getSqlSessionManager().openSession(false);
+        try {
+            int purged = 0;
+            for (List<Long> chunk : Chunks.of(ids)) {
+                purged += session.delete(stmt(statement), idParams(chunk));
+            }
+            session.commit();
+            log.info("Purged {} deleted snapshot(s) with {}", purged, statement);
+            return purged;
+        } finally {
+            session.close(); // without a commit, this rolls the purge back
         }
-        log.info("Purged {} deleted snapshot(s) with {}", purged, statement);
-        return purged;
     }
 
     // ========== Events ==========

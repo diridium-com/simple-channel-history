@@ -31,13 +31,17 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
     private static final String SNAPSHOTS = "Snapshots";
     private static final String PRUNE = "Prune";
 
+    static final String NO_ACCESS = "Your role has no access to the channel history settings.";
+
     private final JTabbedPane tabs = new JTabbedPane();
-    private final JLabel noAccess = new JLabel("Your role has no access to the channel history settings.");
+    private final JLabel noAccess = new JLabel(NO_ACCESS);
     private DeletedItemsPanel deletedItems;
     private SnapshotsPanel snapshots;
     private PrunePanel prune;
     // Counts the list loads started, so a load that finishes after a newer one started is dropped.
     private int listGeneration;
+    // True while a snapshot, a prune or a purge runs: the other sub-tabs can't be selected.
+    private boolean locked;
 
     public ChannelHistorySettingsPanel(String tabName) {
         super(tabName);
@@ -53,9 +57,9 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
             SwingUtilities.invokeLater(this::doRefresh);
             return;
         }
-        // A refresh during a snapshot or a prune would drop the selection being worked on; the run reloads the
-        // lists itself when it ends.
-        if ((snapshots != null && snapshots.isRunning()) || (prune != null && prune.isRunning())) {
+        // A reload clears the selection and replaces the list, so a refresh while a snapshot, a prune or a purge
+        // runs is skipped; the run reloads the lists itself when it ends.
+        if (locked) {
             return;
         }
         boolean showDeletedItems = RoleAccess.allows(ChannelHistoryTasks.VIEW_DELETED_CHANNELS)
@@ -67,13 +71,13 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
         boolean showPrune = RoleAccess.allows(ChannelHistoryTasks.PRUNE_HISTORY);
 
         if (showDeletedItems && deletedItems == null) {
-            deletedItems = new DeletedItemsPanel();
+            deletedItems = new DeletedItemsPanel(this::setLocked);
         }
         if (showSnapshots && snapshots == null) {
-            snapshots = new SnapshotsPanel(this::reloadLists);
+            snapshots = new SnapshotsPanel(this::reloadLists, this::setLocked);
         }
         if (showPrune && prune == null) {
-            prune = new PrunePanel(this::reloadLists);
+            prune = new PrunePanel(this::reloadLists, this::setLocked);
         }
         showTabs(showDeletedItems ? deletedItems : null, showSnapshots ? snapshots : null, showPrune ? prune : null);
 
@@ -94,10 +98,13 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
      */
     private void reloadLists() {
         int mine = ++listGeneration;
+        // The authorization controller is asked here, on the UI thread, not in the worker.
+        boolean loadChannels = RoleAccess.allows(ChannelHistoryTasks.SNAPSHOT_CHANNELS);
+        boolean loadCodeTemplates = RoleAccess.allows(ChannelHistoryTasks.SNAPSHOT_CODE_TEMPLATES);
         new SwingWorker<HistoryItemLoader.Loaded, Void>() {
             @Override
             protected HistoryItemLoader.Loaded doInBackground() {
-                return HistoryItemLoader.load();
+                return HistoryItemLoader.load(loadChannels, loadCodeTemplates);
             }
 
             @Override
@@ -111,7 +118,7 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
                 } catch (Exception e) {
                     log.error("Failed to load the Snapshots and Prune lists", e);
                     loaded = new HistoryItemLoader.Loaded(List.of(),
-                            List.of("Channels and code templates could not be loaded: " + HistoryItemListPanel.describe(e)));
+                            List.of(UiText.listLoadFailure("Channels and code templates", UiText.describe(e))));
                 }
                 if (snapshots != null) {
                     snapshots.setData(loaded);
@@ -139,11 +146,25 @@ public class ChannelHistorySettingsPanel extends AbstractSettingsPanel {
         if (selected != null && tabs.indexOfComponent(selected) >= 0) {
             tabs.setSelectedComponent(selected);
         }
+        applyLock();
 
         removeAll();
         add(tabs.getTabCount() > 0 ? tabs : noAccess, tabs.getTabCount() > 0 ? BorderLayout.CENTER : BorderLayout.NORTH);
         revalidate();
         repaint();
+    }
+
+    /** Locks the sub-tabs other than the selected one while a request runs, and unlocks them when it ends. */
+    private void setLocked(boolean locked) {
+        this.locked = locked;
+        applyLock();
+    }
+
+    private void applyLock() {
+        int selected = tabs.getSelectedIndex();
+        for (int i = 0; i < tabs.getTabCount(); i++) {
+            tabs.setEnabledAt(i, !locked || i == selected);
+        }
     }
 
     @Override

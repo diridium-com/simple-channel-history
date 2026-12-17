@@ -4,29 +4,22 @@
 package com.diridium;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
-import java.awt.FlowLayout;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
-import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 
+import org.jdesktop.swingx.JXTable;
 import org.jdesktop.swingx.decorator.HighlighterFactory;
 import org.jdesktop.swingx.table.TableColumnExt;
 import org.slf4j.Logger;
@@ -47,37 +40,36 @@ class HistoryItemListPanel extends JPanel {
     private static final Logger log = LoggerFactory.getLogger(HistoryItemListPanel.class);
 
     private static final String[] COLUMN_NAMES = {"Type", "Name", "Library", "Last history row", "History rows", "Revisions"};
-
-    private static final String FILTER_ALL = "All";
-    private static final String FILTER_CHANNELS = "Channels";
-    private static final String FILTER_CODE_TEMPLATES = "Code Templates";
-
-    private static final Color FAILURE_COLOR = new Color(176, 0, 32);
+    private static final int NAME_COLUMN = 1;
+    private static final int LAST_HISTORY_ROW_COLUMN = 3;
 
     // Set on a worker's thread and read on the UI thread.
     private volatile ChannelHistoryServletInterface servlet;
     private MirthTable table;
     private HistoryItemTableModel model;
     private List<HistoryItemInfo> allItems = Collections.emptyList();
-    private JComboBox<String> filterCombo;
-    private JTextField searchField;
+    private List<HistoryItemInfo> shown = Collections.emptyList();
+    private final KeptSelection<HistoryItemInfo, String> selection = new KeptSelection<>(HistoryItemListPanel::selectionKey);
+    private final ListControls controls;
     private JButton btnSelectAll;
     private JButton btnSelectNone;
-    private JPanel buttonPanel;
-    private JPanel topPanel;
-    private JLabel failureLabel;
     private JPanel progressPanel;
     private JProgressBar progressBar;
     private JLabel progressLabel;
     private boolean running;
     private final Runnable onStateChange;
+    private final Consumer<Boolean> onRunningChange;
 
     /**
-     * @param onStateChange called when the selection, the shown list or the running state changes, so the sub-tab
-     *                      can enable its buttons
+     * @param description     the text above the list
+     * @param onStateChange   called when the selection, the shown list or the running state changes, so the sub-tab
+     *                        can enable its buttons
+     * @param onRunningChange told true when a request starts and false when it ends
      */
-    HistoryItemListPanel(Runnable onStateChange) {
+    HistoryItemListPanel(String description, Runnable onStateChange, Consumer<Boolean> onRunningChange) {
         this.onStateChange = onStateChange;
+        this.onRunningChange = onRunningChange;
+        controls = new ListControls(description, this::applyFilter);
         AllowedTypes.register();
         initComponents();
     }
@@ -94,44 +86,29 @@ class HistoryItemListPanel extends JPanel {
         table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         model = new HistoryItemTableModel(Collections.emptyList());
         table.setModel(model);
-        setColumnToolTips();
+        setColumnDecorations(table);
         table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
+            if (!e.getValueIsAdjusting() && !selection.isRestoring()) {
+                selection.remember(shown, getSelectedItems());
+                showCount();
                 onStateChange.run();
             }
         });
-
-        buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        buttonPanel.add(new JLabel("Show:"));
-        filterCombo = new JComboBox<>(new String[]{FILTER_ALL, FILTER_CHANNELS, FILTER_CODE_TEMPLATES});
-        filterCombo.addActionListener(e -> applyFilter());
-        buttonPanel.add(filterCombo);
-
-        buttonPanel.add(new JLabel("  Filter:"));
-        searchField = new JTextField(15);
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void removeUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void changedUpdate(DocumentEvent e) { applyFilter(); }
-        });
-        buttonPanel.add(searchField);
+        selection.replaceOnPlainClick(table, this::getSelectedItems);
 
         btnSelectAll = new JButton("Select All");
-        btnSelectAll.addActionListener(e -> table.selectAll());
-        buttonPanel.add(btnSelectAll);
+        btnSelectAll.addActionListener(e -> {
+            table.selectAll();
+            selection.replace(getSelectedItems());
+        });
+        controls.addToToolbar(btnSelectAll);
 
         btnSelectNone = new JButton("Select None");
-        btnSelectNone.addActionListener(e -> table.clearSelection());
-        buttonPanel.add(btnSelectNone);
-
-        failureLabel = new JLabel();
-        failureLabel.setForeground(FAILURE_COLOR);
-        failureLabel.setBorder(BorderFactory.createEmptyBorder(0, 6, 6, 6));
-        failureLabel.setVisible(false);
-
-        topPanel = new JPanel(new BorderLayout());
-        topPanel.add(buttonPanel, BorderLayout.NORTH);
-        topPanel.add(failureLabel, BorderLayout.SOUTH);
+        btnSelectNone.addActionListener(e -> {
+            table.clearSelection();
+            selection.replace(List.of());
+        });
+        controls.addToToolbar(btnSelectNone);
 
         progressBar = new JProgressBar();
         progressLabel = new JLabel();
@@ -141,19 +118,24 @@ class HistoryItemListPanel extends JPanel {
         progressPanel.add(progressBar, BorderLayout.CENTER);
         progressPanel.setVisible(false);
 
-        add(topPanel, BorderLayout.NORTH);
+        JPanel bottom = new JPanel(new BorderLayout());
+        bottom.add(controls.countLabel(), BorderLayout.NORTH);
+        bottom.add(progressPanel, BorderLayout.SOUTH);
+
+        add(controls.top(), BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
-        add(progressPanel, BorderLayout.SOUTH);
+        add(bottom, BorderLayout.SOUTH);
+        showCount();
     }
 
     /** Adds a control to the end of the toolbar, after Select None. */
     void addToToolbar(Component component) {
-        buttonPanel.add(component);
+        controls.addToToolbar(component);
     }
 
     /** Puts a row of controls under the toolbar, above the failure line and the list. There is room for one. */
     void setRowUnderToolbar(Component row) {
-        topPanel.add(row, BorderLayout.CENTER);
+        controls.setRowUnderToolbar(row);
     }
 
     ChannelHistoryServletInterface getServlet() {
@@ -175,7 +157,7 @@ class HistoryItemListPanel extends JPanel {
         return table.getSelectedRowCount();
     }
 
-    /** The selected items, in the order the table shows them. */
+    /** The selected items that are listed now, in the order the table shows them. */
     List<HistoryItemInfo> getSelectedItems() {
         List<HistoryItemInfo> selected = new ArrayList<>();
         for (int row : table.getSelectedRows()) {
@@ -187,55 +169,59 @@ class HistoryItemListPanel extends JPanel {
     /** Shows freshly loaded channels and code templates, and the failures of the lists that did not load. */
     void setData(HistoryItemLoader.Loaded loaded) {
         allItems = loaded.items();
-        showFailures(loaded.failures());
+        selection.clear();
+        controls.showFailures(loaded.failures());
         applyFilter();
     }
 
-    /** A short reason for a failed request: a refused permission in words, anything else as its message. */
-    static String describe(Throwable e) {
-        if (RoleAccess.isRefusal(e)) {
-            return "you are not authorized.";
-        }
-        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-    }
-
-    private void showFailures(List<String> failures) {
-        failureLabel.setText(failures.isEmpty() ? "" : "<html>" + String.join("<br>", failures.stream()
-                .map(f -> f.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>");
-        failureLabel.setVisible(!failures.isEmpty());
+    /** A channel and a code template can share an item ID, so an item is identified by type and ID. */
+    static String selectionKey(HistoryItemInfo info) {
+        return info.getType() + ":" + info.getItemId();
     }
 
     private void applyFilter() {
-        String typeFilter = (String) filterCombo.getSelectedItem();
-        String type = FILTER_CHANNELS.equals(typeFilter) ? DeletedItemInfo.TYPE_CHANNEL
-                : FILTER_CODE_TEMPLATES.equals(typeFilter) ? DeletedItemInfo.TYPE_CODE_TEMPLATE : null;
-        model = new HistoryItemTableModel(SnapshotPlan.filter(allItems, type, searchField.getText()));
-        table.setModel(model);
-        setColumnToolTips();
+        shown = ItemLists.filter(allItems, HistoryItemInfo::getType, HistoryItemInfo::getName,
+                controls.selectedType(), controls.searchText());
+        model = new HistoryItemTableModel(shown);
+        selection.show(table, model, shown, HistoryItemListPanel::setColumnDecorations);
+        showCount();
         onStateChange.run();
+    }
+
+    private void showCount() {
+        controls.countLabel().setText(UiText.selectionCount(table.getSelectedRowCount(), shown.size()));
     }
 
     /** Starts or ends a request: locks the list, and shows the progress line with the given text while running. */
     void setRunning(boolean running, String progressText) {
         this.running = running;
-        filterCombo.setEnabled(!running);
-        searchField.setEnabled(!running);
+        controls.setFiltersEnabled(!running);
         btnSelectAll.setEnabled(!running);
         btnSelectNone.setEnabled(!running);
         table.setEnabled(!running);
         progressBar.setIndeterminate(running);
         progressLabel.setText(progressText == null ? "" : progressText);
         progressPanel.setVisible(running);
+        onRunningChange.accept(running);
         onStateChange.run();
     }
 
     // ========== Table Model ==========
 
-    /** The header tooltips of the two counts. Set again after every setModel, which builds new columns. */
-    private void setColumnToolTips() {
+    /**
+     * The header tooltips of the two counts, the order of the Name column (ignoring case, as the lists start) and the
+     * order of the "Last history row" column. Set again after every setModel, which builds new columns.
+     */
+    static void setColumnDecorations(JXTable table) {
         for (int i = 0; i < table.getColumnCount(); i++) {
             TableColumnExt column = table.getColumnExt(i);
             column.setToolTipText(HistoryItemTableModel.toolTip(column.getModelIndex()));
+            if (column.getModelIndex() == NAME_COLUMN) {
+                column.setComparator(ItemLists.NAME_ORDER);
+            }
+            if (column.getModelIndex() == LAST_HISTORY_ROW_COLUMN) {
+                column.setComparator(ItemLists.LAST_HISTORY_ROW_ORDER);
+            }
         }
     }
 
@@ -246,9 +232,6 @@ class HistoryItemListPanel extends JPanel {
         static final String REVISIONS_TIP = "How many different revision numbers this item's history has. \"Keep the "
                 + "newest N revisions\" counts these. A snapshot of an unchanged item adds a row and leaves this "
                 + "count the same.";
-
-        // DateTimeFormatter is thread-safe, unlike the SimpleDateFormat a shared static would otherwise be.
-        private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
         private final List<HistoryItemInfo> items;
 
@@ -302,7 +285,7 @@ class HistoryItemListPanel extends JPanel {
 
         /** The date, sortable as text, or "None" for an item without history. */
         static String lastHistoryDate(long time) {
-            return time == 0 ? "None" : TIME_FORMAT.format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()));
+            return time == 0 ? ItemLists.NO_HISTORY : ListControls.formatTime(time);
         }
 
         HistoryItemInfo getItemAt(int row) {

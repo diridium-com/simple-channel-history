@@ -17,7 +17,9 @@ the classic Swing Administrator and the OIE web administrator, with full feature
 - **Snapshots**: history starts with the first save after install, so a channel
   that already exists has none. The **Snapshots** sub-tab writes a history row for
   the channels and code templates you choose, as they are now, so their next change
-  can be compared and reverted.
+  can be compared and reverted. Right after installing, snapshot every existing channel
+  and code template: **Settings → Channel History → Snapshots**, **Select All**, then
+  **Snapshot**.
 - **Prune**: delete the revisions older than a chosen one from an item's history.
   The **Prune** sub-tab does it for many items at once: keep each one's newest N
   revisions, or delete the history rows older than a date. The rows are counted

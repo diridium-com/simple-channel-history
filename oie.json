@@ -2,7 +2,7 @@
     "schemaVersion": 1,
     "id": "simple-channel-history",
     "name": "Simple Channel History",
-    "description": "Version history for channels and code templates: automatic revision tracking on save, a decomposed side-by-side component diff, revert, snapshots of chosen items, prune one item or many by a rule, and deleted-item XML snapshots, under a Channel History settings tab. Works in both the Swing and web administrators.",
+    "description": "Version history for channels and code templates: automatic revision tracking on save, a decomposed side-by-side component diff, revert, snapshots of chosen items, prune one item or many by a rule, and the XML of deleted channels and code templates, under a Channel History settings tab. Works in both the Swing and web administrators.",
     "type": "plugin",
     "ui": ["web", "swing"],
     "version": "2.10.0",

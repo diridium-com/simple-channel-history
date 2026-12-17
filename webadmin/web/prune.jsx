@@ -6,11 +6,14 @@
  * splits a long list itself.
  */
 
-import { makeApi, describeFailure, progressText } from './schi-core.js';
+import { makeApi } from './schi-core.js';
+import {
+    NOTHING_TO_PRUNE, NO_LIST_PERMISSION, PREVIEW_FAILED, PRUNE_DESCRIPTION, describeFailure, requestFailure, progressText, confirmPruneText, prunedText
+} from './ui-text.js';
 import {
     TYPE_CHANNEL, TYPE_CODE_TEMPLATE, nameResolver, useItemList, ItemListControls, ItemListErrors, ItemListTable
 } from './item-list.jsx';
-import { NOTHING_TO_PRUNE, defaultPruneDate, pruneRuleFrom, confirmPruneText, prunedText } from './prune-text.js';
+import { defaultPruneDate, pruneRuleFrom, pruneRuleProblem } from './prune-text.js';
 
 export function createPrunePanel(platform) {
     const React = platform.React;
@@ -26,9 +29,8 @@ export function createPrunePanel(platform) {
         const [working, setWorking] = React.useState(false); // also true while the confirmation is open
         const running = progress !== null;
         const runningRef = React.useRef(false);
-        const list = useItemList(platform, api, { busy: running, noPermission: "You don't have permission to see channels or code templates." });
+        const list = useItemList(platform, api, { busy: running, noPermission: NO_LIST_PERMISSION });
         const { load, selectedItems } = list;
-        const rule = pruneRuleFrom(ruleKind, keepText, dateText);
 
         // Tells the tab to keep the sub-tab buttons disabled from the first count to the end of the prune.
         React.useEffect(() => { onBusy(working); }, [working]);
@@ -41,8 +43,10 @@ export function createPrunePanel(platform) {
 
         async function runPrune() {
             const chosen = selectedItems;
-            if (!chosen.length || !rule) return;
-            const withName = nameResolver(chosen);
+            if (!chosen.length) return;
+            const problem = pruneRuleProblem(ruleKind, keepText, dateText);
+            if (problem) { toast(problem, 'error'); return; }
+            const rule = pruneRuleFrom(ruleKind, keepText, dateText);
             const jobs = [
                 [TYPE_CHANNEL, 'channels', 'Channels', (ids) => api.pruneChannelsPreview(ids, rule), (ids) => api.pruneChannels(ids, rule)],
                 [TYPE_CODE_TEMPLATE, 'codeTemplates', 'Code templates', (ids) => api.pruneCodeTemplatesPreview(ids, rule), (ids) => api.pruneCodeTemplates(ids, rule)]
@@ -60,14 +64,14 @@ export function createPrunePanel(platform) {
                     try {
                         const r = await job.preview(job.ids);
                         previews[job.key] = r;
-                        failed.push(...r.failed.map(withName));
+                        failed.push(...r.failed.map(nameResolver(chosen, job.type)));
                     } catch (e) {
-                        failed.push(`${job.label}: ${describeFailure(e)}`);
+                        failed.push(requestFailure(job.label, describeFailure(e)));
                     }
                 }
                 if (failed.length) {
-                    setOutcome({ text: 'Nothing was deleted.', failed });
-                    toast(`Nothing was deleted. ${failed.length} failed.`, 'error');
+                    setOutcome({ text: PREVIEW_FAILED, failed });
+                    toast(`${PREVIEW_FAILED} ${failed.length} failed.`, 'error');
                     return;
                 }
                 const rows = (previews.channels?.rows || 0) + (previews.codeTemplates?.rows || 0);
@@ -88,9 +92,9 @@ export function createPrunePanel(platform) {
                     try {
                         const r = await job.prune(job.ids);
                         deleted += r.rows;
-                        failed.push(...r.failed.map(withName));
+                        failed.push(...r.failed.map(nameResolver(chosen, job.type)));
                     } catch (e) {
-                        failed.push(`${job.label}: ${describeFailure(e)}`);
+                        failed.push(requestFailure(job.label, describeFailure(e)));
                     }
                 }
                 const text = prunedText(deleted);
@@ -109,12 +113,7 @@ export function createPrunePanel(platform) {
 
         return (
             <div className="p-4" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minHeight: 0 }}>
-                <div className="text-text-dim" style={{ fontSize: 12 }}>
-                    The list shows every channel and code template with the date of its newest history row, how many
-                    history rows it has and how many revisions. Hover over a heading to see what each count means.
-                    Select items, choose a rule and click Prune. The rows the rule deletes are counted first, and
-                    deleted only after you confirm. The newest history row of an item is never deleted.
-                </div>
+                <div className="text-text-dim" style={{ fontSize: 12 }}>{PRUNE_DESCRIPTION}</div>
                 <ItemListControls platform={platform} list={list} busy={running} />
                 <div style={{ display: 'flex', gap: 24, alignItems: 'center', flexWrap: 'wrap' }}>
                     <label style={radio}>
@@ -132,7 +131,7 @@ export function createPrunePanel(platform) {
                         <input type="date" value={dateText}
                             disabled={running || ruleKind !== 'olderThan'} onChange={(e) => setDateText(e.target.value)} />
                     </label>
-                    <button className="btn btn-danger" disabled={running || selectedItems.length === 0 || !rule} onClick={runPrune}>Prune</button>
+                    <button className="btn btn-danger" disabled={running || selectedItems.length === 0} onClick={runPrune}>Prune</button>
                 </div>
 
                 <ItemListErrors platform={platform} list={list} />

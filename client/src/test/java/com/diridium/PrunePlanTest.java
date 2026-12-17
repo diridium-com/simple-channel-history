@@ -64,32 +64,32 @@ public class PrunePlanTest {
 
     @Test
     public void testConfirmationNamesBothTypes() {
-        assertEquals("Delete 12 history rows from 3 channels and 2 code templates? This cannot be undone.",
+        assertEquals("Delete 12 history rows from 3 channels and 2 code templates?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(8, 3), result(4, 2)));
     }
 
     @Test
     public void testConfirmationOmitsAZeroPart() {
-        assertEquals("Delete 8 history rows from 3 channels? This cannot be undone.",
+        assertEquals("Delete 8 history rows from 3 channels?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(8, 3), result(0, 0)));
-        assertEquals("Delete 4 history rows from 2 code templates? This cannot be undone.",
+        assertEquals("Delete 4 history rows from 2 code templates?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(0, 0), result(4, 2)));
     }
 
     @Test
     public void testConfirmationUsesSingularForms() {
-        assertEquals("Delete 2 history rows from 1 channel and 1 code template? This cannot be undone.",
+        assertEquals("Delete 2 history rows from 1 channel and 1 code template?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(1, 1), result(1, 1)));
-        assertEquals("Delete 1 history row from 1 channel? This cannot be undone.",
+        assertEquals("Delete 1 history row from 1 channel?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(1, 1), result(0, 0)));
     }
 
     @Test
     public void testConfirmationLeavesOutATypeWithItemsButNoRows() {
         // The server reports items only where rows go, but the text must not depend on that.
-        assertEquals("Delete 3 history rows from 2 channels? This cannot be undone.",
+        assertEquals("Delete 3 history rows from 2 channels?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(3, 2), result(0, 4)));
-        assertEquals("Delete 0 history rows? This cannot be undone.",
+        assertEquals("Delete 0 history rows?\nThis cannot be undone.",
                 PrunePlan.confirmation(result(0, 1), result(0, 1)));
     }
 
@@ -118,5 +118,17 @@ public class PrunePlanTest {
     @Test
     public void testNothingToPruneText() {
         assertEquals("Nothing to prune: the selected items have no rows the rule removes.", PrunePlan.NOTHING_TO_PRUNE);
+    }
+
+    @Test
+    public void testTheWarningsForAnUnusableRuleAreTheSharedTexts() {
+        ZoneId utc = ZoneOffset.UTC;
+        assertEquals("Keep at least 1 revision.",
+                assertThrows(IllegalArgumentException.class, () -> PrunePlan.keepRevisions(0)).getMessage());
+        assertEquals("Pick a date.",
+                assertThrows(IllegalArgumentException.class, () -> PrunePlan.olderThan(null, utc)).getMessage());
+        assertEquals("Pick a date after January 1, 1970.",
+                assertThrows(IllegalArgumentException.class,
+                        () -> PrunePlan.olderThan(LocalDate.of(1970, 1, 1), utc)).getMessage());
     }
 }

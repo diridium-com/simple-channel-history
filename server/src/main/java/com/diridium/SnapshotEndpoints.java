@@ -10,8 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiConsumer;
-import java.util.function.BooleanSupplier;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -30,70 +28,70 @@ class SnapshotEndpoints {
     private static final Logger log = LoggerFactory.getLogger(SnapshotEndpoints.class);
 
     private final HistorySnapshots snapshots;
-    private final BiConsumer<String, Set<String>> checkChannelsAuthorized;
-    private final BooleanSupplier hasChannelRestrictions;
-    private final Predicate<String> isChannelRedacted;
+    private final ChannelRefusals refusals;
     private final Supplier<Integer> userId;
     private final BiConsumer<Map<String, String>, Outcome> audit;
 
-    /** @param audit writes the request's event with its outcome */
-    SnapshotEndpoints(HistorySnapshots snapshots, BiConsumer<String, Set<String>> checkChannelsAuthorized,
-            BooleanSupplier hasChannelRestrictions, Predicate<String> isChannelRedacted, Supplier<Integer> userId,
+    /**
+     * @param audit writes the request's event with its outcome; it never throws (see {@link Events}), and each
+     *        request calls it once its work is done
+     */
+    SnapshotEndpoints(HistorySnapshots snapshots, ChannelRefusals refusals, Supplier<Integer> userId,
             BiConsumer<Map<String, String>, Outcome> audit) {
         this.snapshots = snapshots;
-        this.checkChannelsAuthorized = checkChannelsAuthorized;
-        this.hasChannelRestrictions = hasChannelRestrictions;
-        this.isChannelRedacted = isChannelRedacted;
+        this.refusals = refusals;
         this.userId = userId;
         this.audit = audit;
     }
 
     List<HistoryItemInfo> getChannelSnapshotList() throws ClientException {
         try {
-            boolean restricted = hasChannelRestrictions.getAsBoolean();
-            return snapshots.listChannels(id -> !restricted || !isChannelRedacted.test(id));
+            boolean restricted = refusals.restricted();
+            return snapshots.listChannels(id -> !restricted || !refusals.outside(id));
         } catch (Exception e) {
-            log.warn("failed to list channels for snapshots", e);
+            log.error("failed to list channels for snapshots", e);
             throw new ClientException(e);
         }
     }
 
     SnapshotResult snapshotChannels(Set<String> channelIds, boolean includeUnchanged) throws ClientException {
-        checkChannelsAuthorized.accept("Snapshot channels", channelIds);
+        refusals.checkChannels("Snapshot channels", channelIds);
+        List<String> written = new ArrayList<>();
+        SnapshotResult result;
         try {
-            List<String> written = new ArrayList<>();
-            SnapshotResult result = snapshots.snapshotChannels(channelIds != null ? channelIds : Collections.emptySet(),
+            result = snapshots.snapshotChannels(channelIds != null ? channelIds : Collections.emptySet(),
                     includeUnchanged, userId.get(), written);
-            audit.accept(snapshotEvent("Channels snapshotted", includeUnchanged, result, written),
-                    HistoryPruner.outcome(result.getFailed()));
-            return result;
         } catch (Exception e) {
-            log.warn("failed to snapshot channels", e);
+            log.error("failed to snapshot channels", e);
             throw new ClientException(e);
         }
+        audit.accept(snapshotEvent("Channels snapshotted", includeUnchanged, result, written),
+                HistoryPruner.outcome(result.getFailed()));
+        return result;
     }
 
     List<HistoryItemInfo> getCodeTemplateSnapshotList() throws ClientException {
         try {
             return snapshots.listCodeTemplates();
         } catch (Exception e) {
-            log.warn("failed to list code templates for snapshots", e);
+            log.error("failed to list code templates for snapshots", e);
             throw new ClientException(e);
         }
     }
 
     SnapshotResult snapshotCodeTemplates(Set<String> codeTemplateIds, boolean includeUnchanged) throws ClientException {
+        List<String> written = new ArrayList<>();
+        SnapshotResult result;
         try {
-            List<String> written = new ArrayList<>();
-            SnapshotResult result = snapshots.snapshotCodeTemplates(codeTemplateIds != null ? codeTemplateIds : Collections.emptySet(),
+            result = snapshots.snapshotCodeTemplates(codeTemplateIds != null ? codeTemplateIds : Collections.emptySet(),
                     includeUnchanged, userId.get(), written);
-            audit.accept(snapshotEvent("Code templates snapshotted", includeUnchanged, result, written),
-                    HistoryPruner.outcome(result.getFailed()));
-            return result;
         } catch (Exception e) {
-            log.warn("failed to snapshot code templates", e);
+            log.error("failed to snapshot code templates", e);
             throw new ClientException(e);
         }
+        audit.accept(snapshotEvent("Code templates snapshotted", includeUnchanged, result, written),
+                HistoryPruner.outcome(result.getFailed()));
+        return result;
     }
 
     /**

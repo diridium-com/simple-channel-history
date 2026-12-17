@@ -19,6 +19,10 @@ final class PrunePlan {
     static final int DEFAULT_KEEP = 10;
 
     static final String NOTHING_TO_PRUNE = "Nothing to prune: the selected items have no rows the rule removes.";
+    static final String KEEP_AT_LEAST_ONE = "Keep at least 1 revision.";
+    static final String KEEP_AT_MOST = "Keep at most 2147483647 revisions.";
+    static final String PICK_DATE = "Pick a date.";
+    static final String PICK_DATE_AFTER_1970 = "Pick a date after January 1, 1970.";
 
     private PrunePlan() {
     }
@@ -30,7 +34,7 @@ final class PrunePlan {
     /** "Keep the newest N revisions"; N below 1 is refused as the server refuses it. */
     static Rule keepRevisions(int keep) {
         if (keep < 1) {
-            throw new IllegalArgumentException("Keep at least 1 revision.");
+            throw new IllegalArgumentException(KEEP_AT_LEAST_ONE);
         }
         return new Rule("keepRevisions", keep, 0);
     }
@@ -38,11 +42,11 @@ final class PrunePlan {
     /** "Delete revisions older than the date": rows created before the start of that day, in the given zone. */
     static Rule olderThan(LocalDate date, ZoneId zone) {
         if (date == null) {
-            throw new IllegalArgumentException("Pick a date.");
+            throw new IllegalArgumentException(PICK_DATE);
         }
         long before = date.atStartOfDay(zone).toInstant().toEpochMilli();
         if (before <= 0) {
-            throw new IllegalArgumentException("Pick a date after January 1, 1970.");
+            throw new IllegalArgumentException(PICK_DATE_AFTER_1970);
         }
         return new Rule("olderThan", 0, before);
     }
@@ -53,8 +57,8 @@ final class PrunePlan {
     }
 
     /**
-     * "Delete 12 history rows from 3 channels and 1 code template? This cannot be undone." A type whose preview
-     * counted no rows is left out, as it is from the prune itself ({@link #idsToPrune}).
+     * "Delete 12 history rows from 3 channels and 1 code template?", then "This cannot be undone." on its own line.
+     * A type whose preview counted no rows is left out, as it is from the prune itself ({@link #idsToPrune}).
      */
     static String confirmation(PruneResult channels, PruneResult codeTemplates) {
         int rows = channels.getRows() + codeTemplates.getRows();
@@ -69,7 +73,7 @@ final class PrunePlan {
             from.append(count(codeTemplates.getItems(), "code template", "code templates"));
         }
         return "Delete " + count(rows, "history row", "history rows") + (from.length() > 0 ? " from " + from : "")
-                + "? This cannot be undone.";
+                + "?\n" + UiText.CANNOT_BE_UNDONE;
     }
 
     /**
@@ -80,7 +84,7 @@ final class PrunePlan {
         return preview.getRows() > 0 ? ids : List.of();
     }
 
-    /** "12 history rows deleted." The failures are listed apart, by {@link SnapshotPlan#failures}. */
+    /** "12 history rows deleted." The failures are listed apart, by {@link UiText#failures}. */
     static String result(PruneResult total) {
         return count(total.getRows(), "history row", "history rows") + " deleted.";
     }

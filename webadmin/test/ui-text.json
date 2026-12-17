@@ -1,0 +1,355 @@
+{
+  "about": "Texts both Administrators show. The Swing client's tests and the web administrator's tests check their own implementations against this file, so the two say the same thing. Change a text here and in both implementations.",
+  "constants": {
+    "nothingToPrune": "Nothing to prune: the selected items have no rows the rule removes.",
+    "previewFailed": "The prune could not be previewed. Nothing was deleted.",
+    "noAccess": "Your role has no access to the channel history settings.",
+    "keepAtLeastOne": "Keep at least 1 revision.",
+    "keepAtMost": "Keep at most 2147483647 revisions.",
+    "pickDate": "Pick a date.",
+    "pickDateAfter1970": "Pick a date after January 1, 1970.",
+    "historyRowsTip": "How many rows this item's history has, snapshots included. A prune lowers this count.",
+    "revisionsTip": "How many different revision numbers this item's history has. \"Keep the newest N revisions\" counts these. A snapshot of an unchanged item adds a row and leaves this count the same.",
+    "deletedItemsDescription": "Final XML snapshots captured when a channel or code template was deleted. Select one to view, download, or purge it; select two of the same type to compare them; select several to purge them together.",
+    "snapshotsDescription": "The list shows every channel and code template with the date of its newest history row, how many history rows it has and how many revisions. Hover over a heading to see what each count means. Select items and click Snapshot to write a history row for each as it is now. An item whose history already has a row for its current revision is skipped unless Include unchanged items is ticked.",
+    "pruneDescription": "The list shows every channel and code template with the date of its newest history row, how many history rows it has and how many revisions. Hover over a heading to see what each count means. Select items, choose a rule and click Prune. The rows the rule deletes are counted first, and deleted only after you confirm. The newest history row of an item is never deleted.",
+    "refusedViewSnapshots": "You don't have permission to view these snapshots.",
+    "refusedViewSnapshot": "You don't have permission to view this snapshot.",
+    "refusedDownloadSnapshot": "You don't have permission to download this snapshot.",
+    "refusedPurgeSnapshot": "You don't have permission to purge this snapshot.",
+    "refusedViewChannelHistory": "You don't have permission to view this channel's history.",
+    "refusedViewCodeTemplateHistory": "You don't have permission to view this code template's history.",
+    "refusedRevertChannel": "You don't have permission to revert this channel.",
+    "refusedRevertCodeTemplate": "You don't have permission to revert this code template.",
+    "refusedPruneChannelHistory": "You don't have permission to prune this channel's history.",
+    "refusedPruneCodeTemplateHistory": "You don't have permission to prune this code template's history.",
+    "noListPermission": "You don't have permission to see channels or code templates."
+  },
+  "pruneConfirmation": [
+    {
+      "channels": {
+        "rows": 12,
+        "items": 3
+      },
+      "codeTemplates": {
+        "rows": 1,
+        "items": 1
+      },
+      "expected": "Delete 13 history rows from 3 channels and 1 code template?\nThis cannot be undone."
+    },
+    {
+      "channels": {
+        "rows": 1,
+        "items": 1
+      },
+      "codeTemplates": {
+        "rows": 0,
+        "items": 0
+      },
+      "expected": "Delete 1 history row from 1 channel?\nThis cannot be undone."
+    },
+    {
+      "channels": {
+        "rows": 0,
+        "items": 0
+      },
+      "codeTemplates": {
+        "rows": 4,
+        "items": 2
+      },
+      "expected": "Delete 4 history rows from 2 code templates?\nThis cannot be undone."
+    }
+  ],
+  "pruneResult": [
+    {
+      "rows": 12,
+      "expected": "12 history rows deleted."
+    },
+    {
+      "rows": 1,
+      "expected": "1 history row deleted."
+    }
+  ],
+  "keepProblem": [
+    {
+      "keepText": "3",
+      "expected": null
+    },
+    {
+      "keepText": " 12 ",
+      "expected": null
+    },
+    {
+      "keepText": "2147483647",
+      "expected": null
+    },
+    {
+      "keepText": "0",
+      "expected": "Keep at least 1 revision."
+    },
+    {
+      "keepText": "",
+      "expected": "Keep at least 1 revision."
+    },
+    {
+      "keepText": "abc",
+      "expected": "Keep at least 1 revision."
+    },
+    {
+      "keepText": "-1",
+      "expected": "Keep at least 1 revision."
+    },
+    {
+      "keepText": "2.5",
+      "expected": "Keep at least 1 revision."
+    },
+    {
+      "keepText": "2147483648",
+      "expected": "Keep at most 2147483647 revisions."
+    },
+    {
+      "keepText": "99999999999999999999",
+      "expected": "Keep at most 2147483647 revisions."
+    },
+    {
+      "keepText": " 5 ",
+      "expected": "Keep at least 1 revision."
+    }
+  ],
+  "snapshotSummary": [
+    {
+      "snapshotted": 12,
+      "unchanged": 30,
+      "includeUnchanged": false,
+      "expected": "12 snapshotted, 30 already up to date."
+    },
+    {
+      "snapshotted": 2,
+      "unchanged": 0,
+      "includeUnchanged": true,
+      "expected": "2 snapshotted."
+    }
+  ],
+  "progress": [
+    {
+      "verb": "Snapshotting",
+      "items": 1,
+      "expected": "Snapshotting 1 item..."
+    },
+    {
+      "verb": "Pruning",
+      "items": 12,
+      "expected": "Pruning 12 items..."
+    }
+  ],
+  "purgeConfirmOne": [
+    {
+      "name": "Old Feed A",
+      "expected": "Permanently delete the snapshot for \"Old Feed A\"?\nThis cannot be undone."
+    }
+  ],
+  "purgeConfirmMany": [
+    {
+      "count": 3,
+      "expected": "Permanently delete 3 snapshots?\nThis cannot be undone."
+    }
+  ],
+  "purgePartly": [
+    {
+      "purged": 2,
+      "requested": 3,
+      "expected": "2 of 3 snapshots purged. The others were already purged."
+    }
+  ],
+  "purgeAlreadyGone": [
+    {
+      "name": "Old Feed A",
+      "expected": "The snapshot for \"Old Feed A\" was already purged."
+    }
+  ],
+  "purgeManyRefused": [
+    {
+      "outcomes": [
+        {
+          "label": "Channels",
+          "kind": "channel",
+          "requested": 2,
+          "purged": 2,
+          "failure": null
+        },
+        {
+          "label": "Code templates",
+          "kind": "code template",
+          "requested": 1,
+          "purged": 0,
+          "failure": "you are not authorized."
+        }
+      ],
+      "expected": "2 channel snapshots purged. Code templates: You are not authorized."
+    },
+    {
+      "outcomes": [
+        {
+          "label": "Channels",
+          "kind": "channel",
+          "requested": 1,
+          "purged": 1,
+          "failure": null
+        },
+        {
+          "label": "Code templates",
+          "kind": "code template",
+          "requested": 2,
+          "purged": 0,
+          "failure": "you are not authorized."
+        }
+      ],
+      "expected": "1 channel snapshot purged. Code templates: You are not authorized."
+    },
+    {
+      "outcomes": [
+        {
+          "label": "Channels",
+          "kind": "channel",
+          "requested": 2,
+          "purged": 1,
+          "failure": null
+        },
+        {
+          "label": "Code templates",
+          "kind": "code template",
+          "requested": 1,
+          "purged": 0,
+          "failure": "you are not authorized."
+        }
+      ],
+      "expected": "1 of 2 channel snapshots purged. The others were already purged. Code templates: You are not authorized."
+    },
+    {
+      "outcomes": [
+        {
+          "label": "Channels",
+          "kind": "channel",
+          "requested": 2,
+          "purged": 0,
+          "failure": "network down"
+        },
+        {
+          "label": "Code templates",
+          "kind": "code template",
+          "requested": 1,
+          "purged": 1,
+          "failure": null
+        }
+      ],
+      "expected": "1 code template snapshot purged. Channels: Network down."
+    }
+  ],
+  "requestFailure": [
+    {
+      "what": "Code templates",
+      "reason": "you are not authorized.",
+      "expected": "Code templates: You are not authorized."
+    },
+    {
+      "what": "Channels",
+      "reason": "connection refused",
+      "expected": "Channels: Connection refused."
+    }
+  ],
+  "listLoadFailure": [
+    {
+      "what": "Channels",
+      "reason": "you are not authorized.",
+      "expected": "Channels could not be loaded: you are not authorized."
+    },
+    {
+      "what": "Deleted code templates",
+      "reason": "you are not authorized.",
+      "expected": "Deleted code templates could not be loaded: you are not authorized."
+    }
+  ],
+  "singlePruneConfirm": [
+    {
+      "rows": 4,
+      "revision": "Rev 6",
+      "expected": "Delete 4 history rows older than Rev 6?\nThis cannot be undone."
+    },
+    {
+      "rows": 1,
+      "revision": "Rev 2 (snapshot)",
+      "expected": "Delete 1 history row older than Rev 2 (snapshot)?\nThis cannot be undone."
+    }
+  ],
+  "singlePruneResult": [
+    {
+      "rows": 4,
+      "expected": "Deleted 4 older history rows."
+    },
+    {
+      "rows": 1,
+      "expected": "Deleted 1 older history row."
+    }
+  ],
+  "selectionCount": [
+    {
+      "selected": 2,
+      "shown": 5,
+      "expected": "2 of 5 selected"
+    }
+  ],
+  "nameOrder": [
+    {
+      "names": [
+        "zz",
+        "Émile Feed",
+        "alpha",
+        "_x",
+        "Beta",
+        "2nd",
+        "Zed",
+        "beta"
+      ],
+      "expected": [
+        "2nd",
+        "_x",
+        "alpha",
+        "Beta",
+        "beta",
+        "Zed",
+        "zz",
+        "Émile Feed"
+      ]
+    },
+    {
+      "names": [
+        "zz",
+        "Émile Feed",
+        "alpha",
+        "_x",
+        "Beta",
+        "2nd",
+        "Zed",
+        "beta",
+        "İzmir",
+        "ib",
+        "😀smile",
+        "Ａwide"
+      ],
+      "expected": [
+        "2nd",
+        "_x",
+        "alpha",
+        "Beta",
+        "beta",
+        "ib",
+        "İzmir",
+        "Zed",
+        "zz",
+        "Émile Feed",
+        "Ａwide",
+        "😀smile"
+      ]
+    }
+  ]
+}

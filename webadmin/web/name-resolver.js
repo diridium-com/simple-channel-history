@@ -3,11 +3,13 @@
  * so it can run on its own.
  */
 
-export function nameResolver(chosen) {
-    const nameById = new Map(chosen.map((i) => [i.itemId, i.name]));
+// Channel and code template IDs are separate spaces, so a request's failure lines are resolved with the names of
+// the chosen items of that request's type only. An item with no name keeps its ID, as in the Swing Administrator.
+export function nameResolver(chosen, type) {
+    const nameById = new Map(chosen.filter((i) => i.type === type).map((i) => [i.itemId, i.name]));
     return (f) => {
         const colon = String(f).indexOf(':');
         const name = colon > 0 ? nameById.get(String(f).slice(0, colon)) : undefined;
-        return name !== undefined ? name + String(f).slice(colon) : String(f);
+        return name != null ? name + String(f).slice(colon) : String(f);
     };
 }

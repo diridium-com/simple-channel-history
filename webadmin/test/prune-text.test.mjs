@@ -3,9 +3,8 @@
 // do not depend on the machine's time zone.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-    NOTHING_TO_PRUNE, defaultPruneDate, startOfDayMillis, pruneRuleFrom, confirmPruneText, prunedText
-} from '../web/prune-text.js';
+import { defaultPruneDate, startOfDayMillis, pruneRuleFrom, pruneRuleProblem } from '../web/prune-text.js';
+import { MAX_KEEP } from '../web/ui-text.js';
 
 test('defaultPruneDate is 90 days back by default', () => {
     assert.equal(defaultPruneDate(new Date(2026, 11, 10)), '2026-09-11');
@@ -66,25 +65,27 @@ test('pruneRuleFrom olderThan', () => {
     assert.equal(pruneRuleFrom('olderThan', '1', ''), null);
 });
 
-test('confirmPruneText, singular and plural', () => {
-    assert.equal(confirmPruneText({ channels: { rows: 1, items: 1 }, codeTemplates: null }),
-        'Delete 1 history row from 1 channel? This cannot be undone.');
-    assert.equal(confirmPruneText({ channels: { rows: 5, items: 2 }, codeTemplates: { rows: 3, items: 1 } }),
-        'Delete 8 history rows from 2 channels and 1 code template? This cannot be undone.');
-    assert.equal(confirmPruneText({ channels: null, codeTemplates: { rows: 4, items: 3 } }),
-        'Delete 4 history rows from 3 code templates? This cannot be undone.');
+test('pruneRuleProblem is null for a valid rule', () => {
+    assert.equal(pruneRuleProblem('keepRevisions', '10', ''), null);
+    assert.equal(pruneRuleProblem('olderThan', '', '2026-09-11'), null);
 });
 
-test('confirmPruneText leaves out a type with no rows, and the whole "from" part when there are no items', () => {
-    assert.equal(confirmPruneText({ channels: { rows: 0, items: 7 }, codeTemplates: { rows: 2, items: 1 } }),
-        'Delete 2 history rows from 1 code template? This cannot be undone.');
-    assert.equal(confirmPruneText({ channels: null, codeTemplates: null }),
-        'Delete 0 history rows? This cannot be undone.');
+test('pruneRuleProblem for a keep that is missing, not a number or below 1', () => {
+    for (const bad of ['', ' ', 'abc', '0', '-3', '1.5']) {
+        assert.equal(pruneRuleProblem('keepRevisions', bad, ''), 'Keep at least 1 revision.', bad);
+    }
 });
 
-test('prunedText and the nothing-to-prune text', () => {
-    assert.equal(prunedText(0), '0 history rows deleted.');
-    assert.equal(prunedText(1), '1 history row deleted.');
-    assert.equal(prunedText(12), '12 history rows deleted.');
-    assert.equal(NOTHING_TO_PRUNE, 'Nothing to prune: the selected items have no rows the rule removes.');
+test('pruneRuleProblem for a keep above the largest number the server takes', () => {
+    assert.equal(pruneRuleProblem('keepRevisions', String(MAX_KEEP), ''), null);
+    assert.equal(pruneRuleProblem('keepRevisions', String(MAX_KEEP + 1), ''), `Keep at most ${MAX_KEEP} revisions.`);
+});
+
+test('pruneRuleProblem for a missing date, and for one not after 1970', () => {
+    for (const bad of ['', null, undefined, 'abc', '2026-02-30']) {
+        assert.equal(pruneRuleProblem('olderThan', '10', bad), 'Pick a date.', String(bad));
+    }
+    for (const bad of ['1969-12-31', '1900-01-01', '0050-06-15']) {
+        assert.equal(pruneRuleProblem('olderThan', '10', bad), 'Pick a date after January 1, 1970.', bad);
+    }
 });

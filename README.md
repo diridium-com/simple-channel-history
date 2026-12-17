@@ -29,7 +29,7 @@ The extension ships a web administrator UI in `webadmin/` (built to `webadmin/we
 - a **View History** action on the Channels view (right-click a channel, or the Channel Tasks pane) and on the Code Templates tree, and
 - a **Channel History** tab under Settings, with **Deleted Items**, **Snapshots** and **Prune**.
 
-The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, change detection, and reorder detection run in the browser (the engine servlet is unchanged and serves the same raw revision XML to both UIs). Requires OIE web administrator 4.6+ (which provides the `registerChannelAction` / `registerCodeTemplateAction` extension points and `createDiffEditor`).
+The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, change detection, and reorder detection run in the browser (the plugin's servlet serves the same raw revision XML to both UIs). Requires OIE web administrator 4.6+ (which provides the `registerChannelAction` / `registerCodeTemplateAction` extension points and `createDiffEditor`).
 
 <img src="https://raw.githubusercontent.com/wiki/diridium-com/simple-channel-history/images/4.jpg" alt="History dialog showing revision table" width="500">
 
@@ -46,11 +46,11 @@ The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, 
 - SQL Server
 - Derby
 
-Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping the newest 10 revisions of 100 channels with 128 revisions each, most revisions in 15 or 16 rows (182,800 rows deleted), took far longer on Derby than the same rule took on PostgreSQL for 100 channels with 2,048 revisions each, which deleted more rows (203,700). Channel saves wait while a prune runs, on every database. A smaller history, such as one channel with 2,001 rows, is fine on Derby. With a history as large as these, use another database or expect to wait.
+Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping the newest 10 revisions of 100 channels with 2,048 revisions each took far longer on Derby than on PostgreSQL. Channel saves wait while a prune runs, whatever the database, since the prune takes the engine's own lock. On Derby, the channel lists and history views could still be opened during that prune, but loaded slowly. A smaller history, such as one channel with 2,001 rows, is fine on Derby. With a history that large, use another database or expect to wait.
 
 ## Building
 
-Requires Java 17+ and OIE libraries in your Maven repository (local or remote). The build also downloads Node.js v24.21.0 from nodejs.org, once, into your local Maven repository, to build the web administrator bundle. It fails unless that archive matches the SHA-256 pinned in `package/pom.xml` for your platform (Linux, macOS or Windows, on x64 or arm64).
+Requires Java 17+ and OIE libraries in your Maven repository (local or remote). The build also downloads Node.js v24.21.0 from nodejs.org, once, into your local Maven repository, to build the web administrator bundle. It fails unless that archive matches the SHA-256 pinned in `package/pom.xml` for your platform (Linux, macOS or Windows, on x64 or arm64). Maven runs with `-C` (`.mvn/maven.config`), strict checksums, so any file Maven downloads whose checksum doesn't match fails the build.
 
 ```bash
 ./scripts/install-engine-jars.sh
@@ -84,7 +84,7 @@ python3 e2e/run.py --db postgres --zip package/target/simple-channel-history-<ve
     --tarball target/oie-dist/oie_unix_4_7_0.tar.gz --work /tmp/sch-e2e-1
 ```
 
-`--work` must not exist yet. Each engine and its logs stay there. `--scenarios` runs only the named scenarios, and `--skip` leaves some out. CI runs `chunks` on Java 17 only. For a zip built for an engine that isn't published yet, use the `mc.version` tarball and add `--label-as <mc.version>`, as CI does.
+`--work` must not exist yet. Each engine and its logs stay there. `--scenarios` runs only the named scenarios, and `--skip` leaves some out. CI's Java 21 jobs skip `chunks`. For a zip built for an engine that isn't published yet, use the `mc.version` tarball and add `--label-as <mc.version>`, as CI does.
 
 The scenarios download the older engine an upgrade starts on and the releases they install, each checked against the SHA-256 pinned beside it. `--download-cache <folder>` (or `E2E_DOWNLOAD_CACHE`) takes them from that folder instead, and stores anything missing there, so they are downloaded once rather than on every run. Several folders can be given, separated by `:` (`;` on Windows); a download goes into the first. CI fills its cache with `python3 e2e/prefetch.py .e2e-downloads` and keeps it between runs, because every download from a release page also counts toward that release's download count.
 
@@ -95,9 +95,7 @@ to the `extensions` directory. A restart is required after installation.
 
 The plugin will create the necessary database tables on first startup.
 
-History starts with the first save after the plugin is installed. Channels and code templates that already
-exist have no history, so their first change can't be compared or reverted. Right after installing, open **Settings > Channel History > Snapshots**, click **Select All**, then
-**Snapshot**.
+History starts with the first save after the plugin is installed. Channels and code templates that already exist have no history, so their first change can't be compared or reverted. Right after installing, open **Settings > Channel History > Snapshots**, click **Select All**, then **Snapshot**.
 
 ## Usage
 
@@ -130,7 +128,7 @@ N counts revision numbers, so several rows with the same revision count as one. 
 
 The list shows two counts for each item. **History rows** counts every row in its history, snapshots included. This is the count a prune reduces. **Revisions** counts the different revision numbers among them, which is what the **Keep the newest N revisions** rule counts. For example, a channel with 9 saved revisions and 3 snapshots taken while it was unchanged has 12 history rows and 9 revisions. Hovering over a column heading explains its count.
 
-With [Role-Based Access Control](https://github.com/diridium-com/role-based-access-control) installed, the Prune tab needs the **Prune History** permission, which the plugin adds. The lists in the tab also need manage channels or manage code templates.
+With [Role-Based Access Control](https://github.com/diridium-com/role-based-access-control) installed, the Prune sub-tab needs the **Prune History** permission, which the plugin adds. Its lists also need manage channels or manage code templates.
 
 ### Snapshots
 - Open **Settings > Channel History > Snapshots**. It lists every channel and code template with the date of its newest history row, or "None", and its **History rows** and **Revisions** counts (see Pruning)

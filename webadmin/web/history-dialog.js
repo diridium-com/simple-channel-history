@@ -9,6 +9,11 @@
  */
 
 import { formatRevisionTime, formatDateTime, allows, TASKS } from './schi-core.js';
+import {
+    singlePruneConfirm, singlePruneResult, failureToast, REFUSED_VIEW_CHANNEL_HISTORY, REFUSED_VIEW_CODE_TEMPLATE_HISTORY,
+    REFUSED_REVERT_CHANNEL, REFUSED_REVERT_CODE_TEMPLATE, REFUSED_PRUNE_CHANNEL_HISTORY, REFUSED_PRUNE_CODE_TEMPLATE_HISTORY
+} from './ui-text.js';
+import { rowsOlderThan } from './list-logic.js';
 import { openDiff } from './diff-window.js';
 
 // How the administrators label a revision: "Rev" and the item's revision number, marked when it is a
@@ -30,6 +35,10 @@ export function openHistory(platform, api, { kind, id, name }) {
     // Actions the user's role can't use are hidden rather than refused after a confirmation.
     const canRevert = allows(platform, isChannel ? TASKS.REVERT_CHANNEL : TASKS.REVERT_CODE_TEMPLATE);
     const canPrune = allows(platform, isChannel ? TASKS.PRUNE_CHANNEL_HISTORY : TASKS.PRUNE_CODE_TEMPLATE_HISTORY);
+
+    const refusedView = isChannel ? REFUSED_VIEW_CHANNEL_HISTORY : REFUSED_VIEW_CODE_TEMPLATE_HISTORY;
+    const refusedRevert = isChannel ? REFUSED_REVERT_CHANNEL : REFUSED_REVERT_CODE_TEMPLATE;
+    const refusedPrune = isChannel ? REFUSED_PRUNE_CHANNEL_HISTORY : REFUSED_PRUNE_CODE_TEMPLATE_HISTORY;
 
     const ops = isChannel
         ? {
@@ -90,7 +99,7 @@ export function openHistory(platform, api, { kind, id, name }) {
         try {
             rows = await ops.history();
         } catch (e) {
-            toast(e.message || 'Failed to load history.', 'error');
+            toast(failureToast(e, refusedView, 'Failed to load history.'), 'error');
             rows = [];
         }
         table.setRows(rows);
@@ -110,7 +119,7 @@ export function openHistory(platform, api, { kind, id, name }) {
                 decompose: isChannel
             });
         } catch (e) {
-            toast(e.message || 'Failed to load revision content.', 'error');
+            toast(failureToast(e, refusedView, 'Failed to load revision content.'), 'error');
         }
     }
 
@@ -144,34 +153,36 @@ export function openHistory(platform, api, { kind, id, name }) {
             platform.events.emit(isChannel ? 'channels:changed' : 'codeTemplates:changed', { id });
             reload();
         } catch (e) {
-            toast(e.message || 'Revert failed.', 'error');
+            toast(failureToast(e, refusedRevert, 'Revert failed.'), 'error');
         }
     }
 
     function rowMenu(rev, e) {
-        if (!canPrune) return;
-        const older = olderThan(rev);
+        // Swing shows the menu with Prune older revisions disabled when the row has no older row or when several rows
+        // are selected. The platform's context menu has no disabled item, so the web offers no menu there. A
+        // right-click on a row outside the selection prunes that row alone; Swing first selects that row, the web
+        // leaves the selection as it is.
+        const selection = table.selectedRows();
+        const inSelection = selection.some((r) => String(r.hash) === String(rev.hash));
+        if (!canPrune || (inSelection && selection.length > 1) || !rowsOlderThan(rows, rev).length) return;
         platform.ui.contextMenu(e.clientX, e.clientY, [
             {
                 label: 'Prune older revisions', icon: 'trash', danger: true,
-                onClick: () => pruneOlder(rev, older.length)
+                onClick: () => pruneOlder(rev, rowsOlderThan(rows, rev).length)
             }
         ]);
     }
 
     async function pruneOlder(rev, count) {
-        if (!count) { toast('No older revisions to delete.', 'info'); return; }
-        const ok = await confirmDialog('Confirm Prune',
-            `Delete ${count} revision(s) older than ${shortHash(rev)}?\nThis action cannot be undone.`,
-            { danger: true, okLabel: 'Delete' });
+        const ok = await confirmDialog('Confirm Prune', singlePruneConfirm(count, shortHash(rev)), { danger: true, okLabel: 'Delete' });
         if (!ok) return;
         try {
             const deleted = await ops.prune(rev.hash);
             const n = parseInt(deleted, 10);
-            toast(`Deleted ${Number.isNaN(n) ? count : n} older revision(s).`, 'success');
+            toast(singlePruneResult(Number.isNaN(n) ? count : n), 'success');
             reload();
         } catch (e) {
-            toast(e.message || 'Prune failed.', 'error');
+            toast(failureToast(e, refusedPrune, 'Prune failed.'), 'error');
         }
     }
 

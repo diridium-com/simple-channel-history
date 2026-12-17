@@ -9,9 +9,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,9 +47,6 @@ class HistorySnapshots {
 
     private static final String NAMESPACE = "ChannelHistory";
 
-    /** IDs per statement: Oracle allows at most 1,000 values in an IN list, and SQL Server 2,100 parameters. */
-    static final int CHUNK_SIZE = 1000;
-
     private final ChannelController channelController;
     private final CodeTemplateController codeTemplateController;
 
@@ -80,37 +75,6 @@ class HistorySnapshots {
                     && newestFirst.get(i).getRevision() == newestFirst.get(i + 1).getRevision();
             newestFirst.get(i).setSnapshot(repeat);
         }
-    }
-
-    /**
-     * The reason a failed chunk gives each of its items: the root cause's class and message. MyBatis's own message
-     * holds the whole statement, with a placeholder per ID, which the server log already has once. A chain of causes
-     * that loops back on itself stops at the last new one.
-     */
-    static String reason(Throwable e) {
-        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        seen.add(e);
-        Throwable root = e;
-        while (root.getCause() != null && seen.add(root.getCause())) {
-            root = root.getCause();
-        }
-        String message = root.getMessage();
-        return root.getClass().getSimpleName() + (message != null && !message.isBlank() ? ": " + message.trim() : "");
-    }
-
-    /** The given IDs in order, without repeats, in chunks of at most CHUNK_SIZE. */
-    static <T> List<List<T>> chunks(Collection<T> ids) {
-        return chunks(ids, CHUNK_SIZE);
-    }
-
-    /** The given IDs in order, without repeats, in chunks of at most {@code size}. */
-    static <T> List<List<T>> chunks(Collection<T> ids, int size) {
-        List<T> unique = new ArrayList<>(new LinkedHashSet<>(ids));
-        List<List<T>> chunks = new ArrayList<>();
-        for (int from = 0; from < unique.size(); from += size) {
-            chunks.add(new ArrayList<>(unique.subList(from, Math.min(unique.size(), from + size))));
-        }
-        return chunks;
     }
 
     // ========== Lists ==========
@@ -202,17 +166,14 @@ class HistorySnapshots {
     private SnapshotResult snapshot(Collection<String> ids, boolean includeUnchanged, int userId, List<String> written,
             Object engineLock, String namesStatement, String revisionsStatement, String copyStatement) {
         SnapshotResult result = new SnapshotResult();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : Chunks.of(ids)) {
             try {
                 snapshotChunk(chunk, includeUnchanged, userId, written, result, engineLock, namesStatement,
                         revisionsStatement, copyStatement);
             } catch (Exception e) {
                 // ERROR, as stock OIE logs nothing below it. The chunk's transaction was rolled back: nothing of it written.
                 log.error("Snapshot of {} items failed; none of them was written", chunk.size(), e);
-                String reason = reason(e);
-                for (String id : chunk) {
-                    result.getFailed().add(id + ": " + reason);
-                }
+                Chunks.addFailures(result.getFailed(), chunk, e);
             }
         }
         return result;

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -20,8 +21,8 @@ import org.slf4j.LoggerFactory;
 import com.mirth.connect.client.ui.PlatformUI;
 
 /**
- * The Deleted Items sub-tab's Purge action. One selected snapshot is purged as before, by its own endpoint and
- * with its name in the question. Several are purged with one request per type, off the UI thread.
+ * The Deleted Items sub-tab's Purge action. One selected snapshot is purged by its own endpoint, with its name in the
+ * question; several with one request per type. Both run off the UI thread.
  */
 class DeletedItemPurger {
 
@@ -48,11 +49,15 @@ class DeletedItemPurger {
     }
 
     static String confirmOne(String name) {
-        return "Permanently delete the snapshot for \"" + name + "\"?\nThis action cannot be undone.";
+        return "Permanently delete the snapshot for \"" + name + "\"?\n" + UiText.CANNOT_BE_UNDONE;
+    }
+
+    static String alreadyPurged(String name) {
+        return "The snapshot for \"" + name + "\" was already purged.";
     }
 
     static String confirmMany(int count) {
-        return "Permanently delete " + count + " snapshots? This cannot be undone.";
+        return "Permanently delete " + count + " snapshots?\n" + UiText.CANNOT_BE_UNDONE;
     }
 
     static String partlyPurged(int purged, int requested) {
@@ -76,7 +81,7 @@ class DeletedItemPurger {
             requested += outcome.requested();
             purged += outcome.purged();
             if (outcome.failure() != null) {
-                failures.add(SnapshotPlan.requestFailure(outcome.label(), outcome.failure()));
+                failures.add(UiText.requestFailure(outcome.label(), outcome.failure()));
             } else if (outcome.requested() > 0) {
                 String snapshots = outcome.kind() + (outcome.requested() == 1 ? " snapshot" : " snapshots");
                 parts.add(outcome.purged() == outcome.requested()
@@ -88,26 +93,8 @@ class DeletedItemPurger {
         if (failures.isEmpty()) {
             return purged < requested ? partlyPurged(purged, requested) : null;
         }
-        for (String failure : failures) {
-            parts.add(sentence(failure));
-        }
+        parts.addAll(failures);
         return String.join(" ", parts);
-    }
-
-    /** The text with a full stop at the end if it has no closing punctuation, so the parts read as sentences. */
-    static String sentence(String text) {
-        return text.endsWith(".") || text.endsWith("!") || text.endsWith("?") ? text : text + ".";
-    }
-
-    /** The database row IDs of the selected snapshots of one type. */
-    static Set<Long> idsOfType(List<DeletedItemInfo> items, String type) {
-        Set<Long> ids = new LinkedHashSet<>();
-        for (DeletedItemInfo info : items) {
-            if (type.equals(info.getType())) {
-                ids.add(info.getId());
-            }
-        }
-        return ids;
     }
 
     void purge(List<DeletedItemInfo> selected) {
@@ -132,18 +119,33 @@ class DeletedItemPurger {
         ChannelHistoryServletInterface svc = servlet.get();
         if (svc == null) return;
 
-        try {
-            boolean purged = DeletedItemInfo.TYPE_CHANNEL.equals(info.getType())
-                    ? svc.purgeDeletedChannel(info.getId())
-                    : svc.purgeDeletedCodeTemplate(info.getId());
-            if (!purged) {
-                // Nothing was purged: someone else purged it first.
-                PlatformUI.MIRTH_FRAME.alertInformation(parent, "The snapshot for \"" + info.getName() + "\" was already purged.");
+        // Off the UI thread, as several are: the server runs one purge at a time, so this one can wait for another.
+        busy.accept(true);
+        new SwingWorker<Boolean, Void>() {
+            @Override
+            protected Boolean doInBackground() throws Exception {
+                return DeletedItemInfo.TYPE_CHANNEL.equals(info.getType())
+                        ? svc.purgeDeletedChannel(info.getId())
+                        : svc.purgeDeletedCodeTemplate(info.getId());
             }
-            refresh.run();
-        } catch (Exception e) {
-            RoleAccess.alertFailure(parent, e, "You don't have permission to purge this snapshot.");
-        }
+
+            @Override
+            protected void done() {
+                busy.accept(false);
+                try {
+                    if (!get()) {
+                        // Nothing was purged: someone else purged it first.
+                        PlatformUI.MIRTH_FRAME.alertInformation(parent, alreadyPurged(info.getName()));
+                    }
+                    // Only after a purge went through, as in the web: a failure leaves the list and selection alone.
+                    refresh.run();
+                } catch (ExecutionException e) {
+                    RoleAccess.alertFailure(parent, e.getCause(), UiText.REFUSED_PURGE_SNAPSHOT);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
     }
 
     private void purgeMany(List<DeletedItemInfo> selected) {
@@ -157,8 +159,10 @@ class DeletedItemPurger {
         ChannelHistoryServletInterface svc = servlet.get();
         if (svc == null) return;
 
-        Set<Long> channelIds = idsOfType(selected, DeletedItemInfo.TYPE_CHANNEL);
-        Set<Long> codeTemplateIds = idsOfType(selected, DeletedItemInfo.TYPE_CODE_TEMPLATE);
+        Set<Long> channelIds = new LinkedHashSet<>(ItemLists.idsOfType(selected, DeletedItemInfo::getType,
+                DeletedItemInfo::getId, DeletedItemInfo.TYPE_CHANNEL));
+        Set<Long> codeTemplateIds = new LinkedHashSet<>(ItemLists.idsOfType(selected, DeletedItemInfo::getType,
+                DeletedItemInfo::getId, DeletedItemInfo.TYPE_CODE_TEMPLATE));
 
         // One request per type, off the UI thread. A type whose request fails is reported beside the other's result.
         busy.accept(true);
@@ -184,6 +188,9 @@ class DeletedItemPurger {
                     } else if (message != null) {
                         PlatformUI.MIRTH_FRAME.alertInformation(parent, message);
                     }
+                } catch (ExecutionException e) {
+                    log.error("Purge request failed", e.getCause());
+                    PlatformUI.MIRTH_FRAME.alertThrowable(PlatformUI.MIRTH_FRAME, e.getCause());
                 } catch (Exception e) {
                     log.error("Purge request failed", e);
                     PlatformUI.MIRTH_FRAME.alertThrowable(PlatformUI.MIRTH_FRAME, e);
@@ -205,7 +212,7 @@ class DeletedItemPurger {
             return new TypeOutcome(label, kind, ids.size(), call.purge(), null);
         } catch (Exception e) {
             log.error("Purge request failed", e);
-            return new TypeOutcome(label, kind, ids.size(), 0, HistoryItemListPanel.describe(e));
+            return new TypeOutcome(label, kind, ids.size(), 0, UiText.describe(e));
         }
     }
 }

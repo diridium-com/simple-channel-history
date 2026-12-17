@@ -4,32 +4,24 @@
 package com.diridium;
 
 import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
-import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
-import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
-import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 
+import org.jdesktop.swingx.JXTable;
 import org.jdesktop.swingx.decorator.HighlighterFactory;
+import org.jdesktop.swingx.table.TableColumnExt;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -46,28 +38,29 @@ public class DeletedItemsPanel extends JPanel {
     private static final Logger log = LoggerFactory.getLogger(DeletedItemsPanel.class);
 
     private static final String[] COLUMN_NAMES = {"Type", "Name", "Item ID", "Deleted By", "Date Deleted"};
-
-    private static final String FILTER_ALL = "All";
-    private static final String FILTER_CHANNELS = "Channels";
-    private static final String FILTER_CODE_TEMPLATES = "Code Templates";
+    private static final int NAME_COLUMN = 1;
 
     // Set on the refresh worker's thread and read on the UI thread.
     private volatile ChannelHistoryServletInterface servlet;
     private MirthTable table;
     private DeletedItemTableModel model;
     private List<DeletedItemInfo> allItems = Collections.emptyList();
-    private JComboBox<String> filterCombo;
+    private List<DeletedItemInfo> shown = Collections.emptyList();
+    private final KeptSelection<DeletedItemInfo, String> selection = new KeptSelection<>(DeletedItemsPanel::selectionKey);
+    private final ListControls controls;
+    private final Consumer<Boolean> onPurgingChange;
     private JButton btnViewXml;
     private JButton btnDiff;
     private JButton btnDownload;
-    private JTextField searchField;
     private JButton btnPurge;
-    private JLabel failureLabel;
     private boolean purging;
+    // Counts the list loads started, so a load that finishes after a newer one started is dropped.
+    private int listGeneration;
 
-    private static final Color FAILURE_COLOR = new Color(176, 0, 32);
-
-    public DeletedItemsPanel() {
+    /** @param onPurgingChange told true when a purge request starts and false when it ends */
+    public DeletedItemsPanel(Consumer<Boolean> onPurgingChange) {
+        this.onPurgingChange = onPurgingChange;
+        controls = new ListControls(UiText.DELETED_ITEMS_DESCRIPTION, this::applyFilter);
         AllowedTypes.register();
         initComponents();
     }
@@ -85,69 +78,51 @@ public class DeletedItemsPanel extends JPanel {
 
         model = new DeletedItemTableModel(Collections.emptyList());
         table.setModel(model);
+        setColumnDecorations(table);
 
         table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
+            if (!e.getValueIsAdjusting() && !selection.isRestoring()) {
+                selection.remember(shown, selectedItems());
                 updateButtonStates();
             }
         });
 
+        selection.replaceOnPlainClick(table, this::selectedItems);
+
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                if (e.getClickCount() == 2 && table.getSelectedRowCount() == 1) {
+                // Swing still delivers clicks to a disabled table, so a purge running is checked here.
+                if (e.getClickCount() == 2 && !purging && table.getSelectedRowCount() == 1) {
                     viewXml();
                 }
             }
         });
 
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.LEFT));
-
-        buttonPanel.add(new JLabel("Show:"));
-        filterCombo = new JComboBox<>(new String[]{FILTER_ALL, FILTER_CHANNELS, FILTER_CODE_TEMPLATES});
-        filterCombo.addActionListener(e -> applyFilter());
-        buttonPanel.add(filterCombo);
-
-        buttonPanel.add(new JLabel("  Filter:"));
-        searchField = new JTextField(15);
-        searchField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void removeUpdate(DocumentEvent e) { applyFilter(); }
-            @Override public void changedUpdate(DocumentEvent e) { applyFilter(); }
-        });
-        buttonPanel.add(searchField);
-
         btnViewXml = new JButton("View XML");
         btnViewXml.setEnabled(false);
         btnViewXml.addActionListener(e -> viewXml());
-        buttonPanel.add(btnViewXml);
+        controls.addToToolbar(btnViewXml);
 
         btnDiff = new JButton("Show Diff");
         btnDiff.setEnabled(false);
         btnDiff.addActionListener(e -> showDiff());
-        buttonPanel.add(btnDiff);
+        controls.addToToolbar(btnDiff);
 
         btnDownload = new JButton("Download XML");
         btnDownload.setEnabled(false);
         btnDownload.addActionListener(e -> downloadXml());
-        buttonPanel.add(btnDownload);
+        controls.addToToolbar(btnDownload);
 
         btnPurge = new JButton("Purge");
         btnPurge.setEnabled(false);
         btnPurge.addActionListener(e -> purge());
-        buttonPanel.add(btnPurge);
+        controls.addToToolbar(btnPurge);
 
-        failureLabel = new JLabel();
-        failureLabel.setForeground(FAILURE_COLOR);
-        failureLabel.setBorder(BorderFactory.createEmptyBorder(0, 6, 6, 6));
-        failureLabel.setVisible(false);
-
-        JPanel top = new JPanel(new BorderLayout());
-        top.add(buttonPanel, BorderLayout.NORTH);
-        top.add(failureLabel, BorderLayout.SOUTH);
-
-        add(top, BorderLayout.NORTH);
+        add(controls.top(), BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
+        add(controls.countLabel(), BorderLayout.SOUTH);
+        showCount();
     }
 
     private ChannelHistoryServletInterface getServlet() {
@@ -162,14 +137,12 @@ public class DeletedItemsPanel extends JPanel {
     }
 
     public void refresh() {
+        int mine = ++listGeneration;
         // A list that fails to load is said so on the panel, rather than shown as an empty list. A list the
         // user's role doesn't cover isn't requested at all.
         List<String> failures = new ArrayList<>();
         boolean loadChannels = RoleAccess.allows(ChannelHistoryTasks.VIEW_DELETED_CHANNELS);
         boolean loadCodeTemplates = RoleAccess.allows(ChannelHistoryTasks.VIEW_DELETED_CODE_TEMPLATES);
-        if (!loadChannels && !loadCodeTemplates) {
-            failures.add("You don't have permission to see deleted channels or code templates.");
-        }
         new SwingWorker<List<DeletedItemInfo>, Void>() {
             @Override
             protected List<DeletedItemInfo> doInBackground() throws Exception {
@@ -188,7 +161,7 @@ public class DeletedItemsPanel extends JPanel {
                         all.addAll(channels);
                     } catch (Exception e) {
                         log.error("Failed to load deleted channels", e);
-                        failures.add("Deleted channels could not be loaded: " + describe(e));
+                        failures.add(UiText.listLoadFailure("Deleted channels", UiText.describe(e)));
                     }
                 }
                 if (loadCodeTemplates) {
@@ -200,7 +173,7 @@ public class DeletedItemsPanel extends JPanel {
                         all.addAll(codeTemplates);
                     } catch (Exception e) {
                         log.error("Failed to load deleted code templates", e);
-                        failures.add("Deleted code templates could not be loaded: " + describe(e));
+                        failures.add(UiText.listLoadFailure("Deleted code templates", UiText.describe(e)));
                     }
                 }
                 // Sort newest-first
@@ -210,50 +183,55 @@ public class DeletedItemsPanel extends JPanel {
 
             @Override
             protected void done() {
+                if (mine != listGeneration) {
+                    return;
+                }
                 try {
                     allItems = get();
                 } catch (Exception e) {
                     log.error("Failed to refresh deleted items", e);
                     allItems = Collections.emptyList();
-                    failures.add("Deleted items could not be loaded: " + describe(e));
+                    failures.add(UiText.listLoadFailure("Deleted items", UiText.describe(e)));
                 }
-                showFailures(failures);
+                selection.clear();
+                controls.showFailures(failures);
                 applyFilter();
             }
         }.execute();
     }
 
-    /** A short reason for a failed request: a refused permission in words, anything else as its message. */
-    private static String describe(Throwable e) {
-        if (RoleAccess.isRefusal(e)) {
-            return "you are not authorized to view them.";
-        }
-        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-    }
-
-    private void showFailures(List<String> failures) {
-        failureLabel.setText(failures.isEmpty() ? "" : "<html>" + String.join("<br>", failures.stream()
-                .map(f -> f.replace("&", "&amp;").replace("<", "&lt;")).toList()) + "</html>");
-        failureLabel.setVisible(!failures.isEmpty());
+    /** Channels and code templates are numbered apart, each from 1, so a row is identified by type and number. */
+    static String selectionKey(DeletedItemInfo info) {
+        return info.getType() + ":" + info.getId();
     }
 
     private void applyFilter() {
-        String typeFilter = (String) filterCombo.getSelectedItem();
-        String type = FILTER_CHANNELS.equals(typeFilter) ? DeletedItemInfo.TYPE_CHANNEL
-                : FILTER_CODE_TEMPLATES.equals(typeFilter) ? DeletedItemInfo.TYPE_CODE_TEMPLATE : null;
-        List<DeletedItemInfo> filtered = DeletedItemFilter.filter(allItems, type, searchField != null ? searchField.getText() : "");
+        shown = ItemLists.filter(allItems, DeletedItemInfo::getType, DeletedItemInfo::getName,
+                controls.selectedType(), controls.searchText());
+        model = new DeletedItemTableModel(shown);
+        selection.show(table, model, shown, DeletedItemsPanel::setColumnDecorations);
+        showCount();
+        updateButtonStates();
+    }
 
-        model = new DeletedItemTableModel(filtered);
-        table.setModel(model);
-        btnViewXml.setEnabled(false);
-        btnDiff.setEnabled(false);
-        btnDownload.setEnabled(false);
-        btnPurge.setEnabled(false);
+    private void showCount() {
+        controls.countLabel().setText(shown.size() + " item(s)");
+    }
+
+    /** The selected items that are listed now, in the order the table shows them. */
+    private List<DeletedItemInfo> selectedItems() {
+        List<DeletedItemInfo> selected = new ArrayList<>();
+        for (int row : table.getSelectedRows()) {
+            selected.add(model.getItemAt(table.convertRowIndexToModel(row)));
+        }
+        return selected;
     }
 
     /** While a purge request runs, the actions on the selection are off, so a second click can't send a second one. */
     private void setPurging(boolean purging) {
         this.purging = purging;
+        table.setEnabled(!purging);
+        onPurgingChange.accept(purging);
         updateButtonStates();
     }
 
@@ -322,7 +300,7 @@ public class DeletedItemsPanel extends JPanel {
                 DiffWindow.showOverAdministrator(dw);
             }
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to view these snapshots.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_SNAPSHOTS);
         }
     }
 
@@ -367,7 +345,7 @@ public class DeletedItemsPanel extends JPanel {
                 DiffWindow.showOverAdministrator(dw);
             }
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to view this snapshot.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_SNAPSHOT);
         }
     }
 
@@ -396,24 +374,27 @@ public class DeletedItemsPanel extends JPanel {
             // server's encryption.export setting is on, as an exported channel or code template is.
             PlatformUI.MIRTH_FRAME.exportFile(xml, info.getName(), "XML", "Deleted " + info.getType().toLowerCase(Locale.ROOT) + " snapshot");
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to download this snapshot.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_DOWNLOAD_SNAPSHOT);
         }
     }
 
     private void purge() {
-        List<DeletedItemInfo> selected = new ArrayList<>();
-        for (int row : table.getSelectedRows()) {
-            selected.add(model.getItemAt(table.convertRowIndexToModel(row)));
-        }
-        new DeletedItemPurger(this, this::getServlet, this::refresh, this::setPurging).purge(selected);
+        new DeletedItemPurger(this, this::getServlet, this::refresh, this::setPurging).purge(selectedItems());
     }
 
     // ========== Table Model ==========
 
-    static class DeletedItemTableModel extends AbstractTableModel {
+    /** The order of the Name column, by name ignoring case as in the other lists. Set again after every setModel. */
+    static void setColumnDecorations(JXTable table) {
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            TableColumnExt column = table.getColumnExt(i);
+            if (column.getModelIndex() == NAME_COLUMN) {
+                column.setComparator(ItemLists.NAME_ORDER);
+            }
+        }
+    }
 
-        // DateTimeFormatter is thread-safe, unlike the SimpleDateFormat a shared static would otherwise be.
-        private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    static class DeletedItemTableModel extends AbstractTableModel {
 
         private final List<DeletedItemInfo> items;
 
@@ -444,7 +425,7 @@ public class DeletedItemsPanel extends JPanel {
                 case 1 -> info.getName();
                 case 2 -> info.getItemId();
                 case 3 -> info.getDeletedBy();
-                case 4 -> TIME_FORMAT.format(Instant.ofEpochMilli(info.getDateDeleted()).atZone(ZoneId.systemDefault()));
+                case 4 -> ListControls.formatTime(info.getDateDeleted());
                 default -> throw new IllegalArgumentException("unknown column " + columnIndex);
             };
         }

@@ -143,6 +143,10 @@
                 <configuration>
                     <workingDirectory>../webadmin</workingDirectory>
                     <installDirectory>${project.build.directory}</installDirectory>
+                    <!-- An address that serves nothing. The plugin downloads Node only when its cache has no archive
+                         under the name it expects; if that name ever differs from the one check-node-archive checked,
+                         the build fails here instead of running a download nobody checked. -->
+                    <nodeDownloadRoot>https://127.0.0.1:9/node-download-disabled/</nodeDownloadRoot>
                 </configuration>
                 <executions>
                     <!-- Unpacks the archive the check-node-archive step above has just verified in the local
@@ -168,11 +172,12 @@
                     </execution>
                     <execution>
                         <!-- The web administrator's text and parsing helpers: webadmin/test, run with Node's built-in
-                             test runner, so CI runs them with the rest of the build. -->
+                             test runner, so CI runs them with the rest of the build. test:ci also writes
+                             package/target/web-test-results.xml, whose tests CI counts. -->
                         <id>npm-test-webadmin</id>
                         <phase>test</phase>
                         <goals><goal>npm</goal></goals>
-                        <configuration><arguments>test</arguments></configuration>
+                        <configuration><arguments>run test:ci</arguments></configuration>
                     </execution>
                 </executions>
             </plugin>

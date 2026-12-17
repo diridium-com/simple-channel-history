@@ -37,7 +37,7 @@ git tag -d vX.Y.Z
 # fix on main, wait for its CI, then tag again
 ```
 
-A clone that already fetched the old tag keeps it, so on the signing machine fetch with `git fetch --tags --force` and check that `git rev-parse vX.Y.Z` is the new commit.
+A clone that already fetched the old tag keeps it, so on the signing machine fetch with `git fetch --tags --force` and check that `git rev-parse "vX.Y.Z^{commit}"` is the new commit.
 
 ## 3. Build the signed zip
 
@@ -49,7 +49,7 @@ git status --porcelain                 # must print nothing
 git describe --exact-match --tags      # must print vX.Y.Z
 ```
 
-The first line runs `./scripts/install-engine-jars.sh`, every time. It checks the four engine jars against the tarball SHA-256 pinned in the pom (`oie.dist.sha256`) before installing them, so the signed build compiles against the same jars as CI, not whatever an earlier build left in the local Maven repository. Set `OIE_DIST_CACHE` to a writable folder outside the repo to keep the tarball between builds; the script also extracts the jars there. The default, `target/oie-dist/`, goes with every `mvn clean`. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
+Before the build command, run `./scripts/install-engine-jars.sh`, every time. It checks the four engine jars against the tarball SHA-256 pinned in the pom (`oie.dist.sha256`) before installing them, so the signed build compiles against the same jars as CI, not whatever an earlier build left in the local Maven repository. Set `OIE_DIST_CACHE` to a writable folder outside the repo to keep the tarball between builds; the script also extracts the jars there. The default, `target/oie-dist/`, goes with every `mvn clean`. The `signing` profile needs `yubikey-pkcs11.cfg` (start from `yubikey-pkcs11.cfg.example`) and `certchain.pem` in the repo root. Both are gitignored. From the repo root:
 
 ```bash
 ./scripts/install-engine-jars.sh
@@ -58,7 +58,7 @@ mvn clean package -Psigning -Dsigning.storepass="$PIN"
 unset PIN
 ```
 
-`read -s` takes the PIN without echoing it or leaving it in your shell history. The variable isn't exported, so only Maven gets the PIN, not the processes the build starts (npm, and the install scripts it runs).
+`read -s` takes the PIN without echoing it or leaving it in your shell history. While the build runs, the PIN is on Maven's command line, which any process on the machine can read. Maven also copies its command line into the environment variable `MAVEN_CMD_LINE_ARGS`, so the processes the build starts (npm and the install scripts it runs) get the PIN too. We accept this because the PIN signs nothing without the key, a physical YubiKey rather than a cloud signing service, attached only for the signing build. What remains is code that runs in the signing build itself, which could use the PIN and the attached key while that build runs.
 
 The signed zip is `package/target/simple-channel-history-X.Y.Z.zip`. Run the commands below and in step 4 from `package/target/`.
 
@@ -93,7 +93,7 @@ The `mkdir` fails if the folder already exists, so an earlier release's jars can
 Check that the release workflow passed for the tag's commit, so the draft is the one CI made for it, and that the zip is still the one you verified. Only then replace both assets on the draft:
 
 ```bash
-gh run list --workflow release.yml --commit "$(git rev-parse vX.Y.Z)" --status success --json databaseId --jq length   # must print 1 or more
+gh run list --workflow release.yml --commit "$(git rev-parse "vX.Y.Z^{commit}")" --status success --json databaseId --jq length   # must print 1 or more
 sha256sum -c simple-channel-history-X.Y.Z.zip.sha256 && gh release upload vX.Y.Z simple-channel-history-X.Y.Z.zip simple-channel-history-X.Y.Z.zip.sha256 --clobber
 ```
 
