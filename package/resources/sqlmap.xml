@@ -203,8 +203,7 @@
     <!-- ========== Prune ==========
          A prune reads the keys of the given items' history rows (no XML), HistoryPruner and PruneRules work out in
          Java which rows the rule deletes, and the deletes go by row ID. Letting the database pick the rows with a
-         subquery per row took 717 seconds for one channel with 2,001 rows on Derby; this takes about a second (see
-         design-notes.md, "Prune by rule"). -->
+         subquery per row was far slower on Derby (see design-notes.md, "Prune by rule"). -->
 
     <resultMap id="pruneRowResult" type="map">
         <result property="id" column="id" javaType="Long" />

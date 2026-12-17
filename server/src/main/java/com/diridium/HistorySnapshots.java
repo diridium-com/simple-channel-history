@@ -245,8 +245,7 @@ class HistorySnapshots {
      * and every delete (deleting its row, then calling the plugin's delete hook, which deletes the history). Holding it
      * here means no save or delete is half done while the chunk reads and copies. Without it a save landing between
      * its two steps leaves two rows for one revision, and a delete can leave a history row behind for an item that no
-     * longer exists, which reappears if the item is restored from an export. A save waits for the chunk, about 2
-     * seconds for 400 channels on Derby (measured 2026-12-09).
+     * longer exists, which reappears if the item is restored from an export. A save waits until the chunk is done.
      */
     private static void snapshotChunk(List<String> chunk, boolean includeUnchanged, int userId, List<String> written,
             SnapshotResult result, Object engineLock, String namesStatement, String revisionsStatement,

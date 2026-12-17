@@ -13,8 +13,8 @@ import java.util.TreeSet;
 
 /**
  * Which history rows a prune rule deletes, worked out from the rows' keys, not by the database. The database version
- * looked up each row's item again for every row, which took 717 seconds for one channel with 2,001 rows on Derby;
- * this reads each row once (see design-notes.md, "Prune by rule").
+ * looked up each row's item again for every row, which was far slower on Derby; this reads each row once (see
+ * design-notes.md, "Prune by rule").
  *
  * <p>Neither rule touches an item's newest row (its highest id), so no item is left without history, even when its
  * history holds rows of an earlier item with the same ID whose revisions run higher.</p>
