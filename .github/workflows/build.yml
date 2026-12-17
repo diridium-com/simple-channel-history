@@ -29,6 +29,11 @@ on:
 permissions:
   contents: read
 
+# -C makes every Maven run, the engine-jar install script's included, fail on a
+# checksum mismatch instead of only warning.
+env:
+  MAVEN_ARGS: -C
+
 jobs:
   # Tests on 17 and on 21, the Java the OIE 4.7.0 installers bundle. Both compile to Java 17 (<release>17).
   build:
