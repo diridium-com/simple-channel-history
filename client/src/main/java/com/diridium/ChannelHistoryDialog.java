@@ -207,7 +207,7 @@ public class ChannelHistoryDialog extends JDialog {
                 toFront();
                 requestFocus();
             } catch (Exception e) {
-                RoleAccess.alertFailure(this, e, "You don't have permission to view this channel's history.");
+                RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_CHANNEL_HISTORY);
             }
         });
     }
@@ -244,7 +244,7 @@ public class ChannelHistoryDialog extends JDialog {
                 DiffWindow.showOverAdministrator(dw);
             }
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to view this channel's history.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_CHANNEL_HISTORY);
         }
     }
 
@@ -298,7 +298,7 @@ public class ChannelHistoryDialog extends JDialog {
                 loadHistory();
             }
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to revert this channel.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_REVERT_CHANNEL);
         }
     }
 
@@ -310,16 +310,16 @@ public class ChannelHistoryDialog extends JDialog {
 
         RevisionInfoTableModel model = (RevisionInfoTableModel) tblRevisions.getModel();
         RevisionInfo selectedRevision = model.getRevisionAt(row);
-        int revisionsToDelete = model.getRowCount() - row - 1;
+        // History rows: the server deletes every row older than the selected one, snapshot rows included.
+        int rowsToDelete = model.getRowCount() - row - 1;
 
-        if (revisionsToDelete <= 0) {
-            JOptionPane.showMessageDialog(this, "No older revisions to delete.", "Prune", JOptionPane.INFORMATION_MESSAGE);
+        // The menu item is disabled when nothing is older.
+        if (rowsToDelete <= 0) {
             return;
         }
 
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Delete " + revisionsToDelete + " revision(s) older than " + selectedRevision.getShortHash() + "?\n" +
-                "This action cannot be undone.",
+                UiText.singlePruneConfirm(rowsToDelete, selectedRevision.getShortHash()),
                 "Confirm Prune",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE);
@@ -330,10 +330,10 @@ public class ChannelHistoryDialog extends JDialog {
 
         try {
             int deleted = servlet.pruneChannelHistory(channelId, selectedRevision.getHash());
-            PlatformUI.MIRTH_FRAME.alertInformation(this, "Deleted " + deleted + " older revision(s).");
+            PlatformUI.MIRTH_FRAME.alertInformation(this, UiText.singlePruneResult(deleted));
             loadHistory();
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to prune this channel's history.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_PRUNE_CHANNEL_HISTORY);
         }
     }
 }

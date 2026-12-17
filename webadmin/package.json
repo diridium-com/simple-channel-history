@@ -4,7 +4,8 @@
     "type": "module",
     "scripts": {
         "build": "node build.mjs",
-        "test": "node --test \"test/*.test.mjs\""
+        "test": "node --test \"test/*.test.mjs\"",
+        "test:ci": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../package/target/web-test-results.xml \"test/*.test.mjs\""
     },
     "devDependencies": {
         "esbuild": "^0.28.2"

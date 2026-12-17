@@ -6,11 +6,13 @@
  * Show Diff (two same-type items), Download XML, and Purge (one or several rows).
  */
 
-import { makeApi, formatDateTime, allows, purgedText, describeFailure, asSentence, TASKS } from './schi-core.js';
+import { makeApi, formatDateTime, TASKS } from './schi-core.js';
+import {
+    DELETED_ITEMS_DESCRIPTION, describeFailure, failureToast, purgedText, purgeManyRefused, purgeConfirmOne, purgeConfirmMany, purgeAlreadyGone,
+    REFUSED_VIEW_SNAPSHOT, REFUSED_VIEW_SNAPSHOTS, REFUSED_DOWNLOAD_SNAPSHOT, REFUSED_PURGE_SNAPSHOT
+} from './ui-text.js';
 import { openView, openDiff } from './diff-window.js';
-
-const TYPE_CHANNEL = 'Channel';
-const TYPE_CODE_TEMPLATE = 'Code Template';
+import { TYPE_CHANNEL, TYPE_CODE_TEMPLATE, useItemList } from './item-list.jsx';
 
 export function createDeletedItemsPanel(platform) {
     const React = platform.React;
@@ -25,84 +27,40 @@ export function createDeletedItemsPanel(platform) {
     const keyOf = (item) => `${item.type}:${item.id}`;
 
     return function DeletedItemsPanel({ setTasks, onBusy }) {
-        const [items, setItems] = React.useState([]);
-        const [loading, setLoading] = React.useState(true);
-        const [errors, setErrors] = React.useState([]);
-        const [typeFilter, setTypeFilter] = React.useState('All');
-        const [search, setSearch] = React.useState('');
-        const [selected, setSelected] = React.useState(() => new Set());
-        const [sort, setSort] = React.useState({ key: 'dateDeleted', dir: -1 });
         const [purging, setPurging] = React.useState(false);
+        const purgingRef = React.useRef(false);
+        const list = useItemList(platform, api, {
+            busy: purging,
+            lists: (a) => [
+                [TYPE_CHANNEL, 'Deleted channels', TASKS.VIEW_DELETED_CHANNELS, () => a.getDeletedChannels()],
+                [TYPE_CODE_TEMPLATE, 'Deleted code templates', TASKS.VIEW_DELETED_CODE_TEMPLATES, () => a.getDeletedCodeTemplates()]
+            ],
+            normalize: (x, type) => ({ ...x, type }),
+            key: keyOf,
+            initialSort: { key: 'dateDeleted', dir: -1 },
+            thenBy: []
+        });
+        const { load, visible, selected, selectedItems, sort, loading, errors, typeFilter, setTypeFilter, search, setSearch, onRowClick, toggleSort } = list;
 
         // Tells the tab to keep the sub-tab buttons disabled while a purge runs.
         React.useEffect(() => { onBusy(purging); }, [purging]);
 
-        const load = React.useCallback(async () => {
-            setLoading(true);
-            // Each list loads on its own: a user may be allowed one and refused the other. A list the
-            // user's role doesn't cover isn't requested at all.
-            const lists = [
-                [TYPE_CHANNEL, 'Deleted channels', TASKS.VIEW_DELETED_CHANNELS, () => api.getDeletedChannels()],
-                [TYPE_CODE_TEMPLATE, 'Deleted code templates', TASKS.VIEW_DELETED_CODE_TEMPLATES, () => api.getDeletedCodeTemplates()]
-            ].filter(([, , task]) => allows(platform, task));
-            const results = await Promise.allSettled(lists.map(([, , , request]) => request()));
-            const merged = [];
-            const failed = lists.length ? [] : ["You don't have permission to see deleted channels or code templates."];
-            results.forEach((result, i) => {
-                const [type, label] = lists[i];
-                if (result.status === 'fulfilled') merged.push(...result.value.map((x) => ({ ...x, type })));
-                else failed.push(`${label} could not be loaded: ${result.reason?.message || 'unknown error'}`);
-            });
-            setItems(merged);
-            setErrors(failed);
-            setSelected(new Set());
-            setLoading(false);
-        }, []);
-
         // Once, when the tab opens. load never changes, and depending on setTasks would reload the tab
-        // whenever the host passed a new function.
+        // whenever the host passed a new function. A refresh during a purge would drop the selection being worked on.
         React.useEffect(() => {
             load();
-            setTasks('Deleted Items Tasks', [taskButton('Refresh', 'refresh', () => load())]);
+            setTasks('Deleted Items Tasks', [taskButton('Refresh', 'refresh', () => { if (!purgingRef.current) load(); })]);
         }, []);
 
-        const visible = React.useMemo(() => {
-            let list = items;
-            if (typeFilter === 'Channels') list = list.filter((i) => i.type === TYPE_CHANNEL);
-            else if (typeFilter === 'Code Templates') list = list.filter((i) => i.type === TYPE_CODE_TEMPLATE);
-            const q = search.trim().toLowerCase();
-            if (q) list = list.filter((i) => String(i.name || '').toLowerCase().includes(q));
-            const col = sort.key;
-            return [...list].sort((a, b) => {
-                const va = a[col], vb = b[col];
-                if (va === vb) return 0;
-                if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * sort.dir;
-                return String(va).localeCompare(String(vb)) * sort.dir;
-            });
-        }, [items, typeFilter, search, sort]);
-
-        const selectedItems = visible.filter((i) => selected.has(keyOf(i)));
         const one = selectedItems.length === 1 ? selectedItems[0] : null;
         const two = selectedItems.length === 2 ? selectedItems : null;
         const sameTypePair = two && two[0].type === two[1].type ? two : null;
-
-        const onRowClick = (item, e) => {
-            const key = keyOf(item);
-            setSelected((prev) => {
-                const next = new Set(prev);
-                if (e.metaKey || e.ctrlKey) { next.has(key) ? next.delete(key) : next.add(key); }
-                else { next.clear(); next.add(key); }
-                return next;
-            });
-        };
-
-        const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: 1 }));
 
         async function viewXml(item) {
             try {
                 const xml = await contentOf(item);
                 openView(platform, { title: `Deleted ${item.type} - ${item.name}`, xml, decompose: item.type === TYPE_CHANNEL });
-            } catch (e) { toast(e.message || 'Failed to load snapshot.', 'error'); }
+            } catch (e) { toast(failureToast(e, REFUSED_VIEW_SNAPSHOT, 'Failed to load snapshot.'), 'error'); }
         }
 
         async function showDiff() {
@@ -112,27 +70,26 @@ export function createDeletedItemsPanel(platform) {
             try {
                 const [oldXml, newXml] = await Promise.all([contentOf(older), contentOf(newer)]);
                 openDiff(platform, {
-                    title: `Deleted ${older.type} Diff`,
+                    title: `Deleted ${newer.type} Diff - ${newer.name}`,
                     oldLabel: `Old - ${older.name} (deleted ${formatDateTime(older.dateDeleted)})`,
                     newLabel: `New - ${newer.name} (deleted ${formatDateTime(newer.dateDeleted)})`,
                     oldXml, newXml,
                     decompose: older.type === TYPE_CHANNEL
                 });
-            } catch (e) { toast(e.message || 'Failed to load snapshots.', 'error'); }
+            } catch (e) { toast(failureToast(e, REFUSED_VIEW_SNAPSHOTS, 'Failed to load snapshots.'), 'error'); }
         }
 
         function downloadXml(item) {
             // The picker must open inside the click gesture; saveFile fetches after.
             saveFile(`${item.name}.xml`, 'application/xml', () => contentOf(item))
                 .then(() => toast(`Saved ${item.name}.xml`, 'success'))
-                .catch((e) => toast(e.message || 'Download failed.', 'error'));
+                .catch((e) => toast(failureToast(e, REFUSED_DOWNLOAD_SNAPSHOT, 'Download failed.'), 'error'));
         }
 
         async function purgeMany(chosen) {
-            const ok = await confirmDialog('Confirm Purge',
-                `Permanently delete ${chosen.length} snapshots?\nThis cannot be undone.`,
-                { danger: true, okLabel: 'Purge' });
+            const ok = await confirmDialog('Confirm Purge', purgeConfirmMany(chosen.length), { danger: true, okLabel: 'Purge' });
             if (!ok) return;
+            purgingRef.current = true;
             setPurging(true);
             try {
                 // One request per type, with the snapshot row IDs.
@@ -140,39 +97,48 @@ export function createDeletedItemsPanel(platform) {
                     [TYPE_CHANNEL, (ids) => api.purgeDeletedChannels(ids)],
                     [TYPE_CODE_TEMPLATE, (ids) => api.purgeDeletedCodeTemplates(ids)]
                 ];
-                let purged = 0;
-                const failed = [];
+                const outcomes = [];
                 for (const [type, send] of jobs) {
                     const ids = chosen.filter((i) => i.type === type).map((i) => i.id);
                     if (!ids.length) continue;
+                    const outcome = {
+                        label: type === TYPE_CHANNEL ? 'Channels' : 'Code templates', kind: type === TYPE_CHANNEL ? 'channel' : 'code template',
+                        requested: ids.length, purged: 0, failure: null
+                    };
                     try {
-                        purged += Number(await send(ids)) || 0;
-                    } catch (e) { failed.push(`${type === TYPE_CHANNEL ? 'Channels' : 'Code templates'}: ${describeFailure(e)}`); }
+                        outcome.purged = Number(await send(ids)) || 0;
+                    } catch (e) { outcome.failure = describeFailure(e); }
+                    outcomes.push(outcome);
                 }
-                if (failed.length) toast(`${purged} purged. ${failed.map(asSentence).join(' ')}`, 'error');
+                const purged = outcomes.reduce((n, o) => n + o.purged, 0);
+                if (outcomes.some((o) => o.failure)) toast(purgeManyRefused(outcomes), 'error');
                 else toast(purgedText(purged, chosen.length), purged < chosen.length ? 'info' : 'success');
             } finally {
+                purgingRef.current = false;
                 setPurging(false);
             }
             load();
         }
 
         async function purge(item) {
-            const ok = await confirmDialog('Confirm Purge',
-                `Permanently delete the snapshot for "${item.name}"?\nThis action cannot be undone.`,
-                { danger: true, okLabel: 'Purge' });
+            const ok = await confirmDialog('Confirm Purge', purgeConfirmOne(item.name), { danger: true, okLabel: 'Purge' });
             if (!ok) return;
+            purgingRef.current = true;
             setPurging(true);
             try {
                 const res = item.type === TYPE_CHANNEL
                     ? await api.purgeDeletedChannel(item.id)
                     : await api.purgeDeletedCodeTemplate(item.id);
                 // false: there was nothing to purge, so the snapshot was already gone.
-                if (res === false || res === 'false') toast(`The snapshot for "${item.name}" was already purged.`, 'info');
+                if (res === false || res === 'false') toast(purgeAlreadyGone(item.name), 'info');
                 else toast(`Purged the snapshot for "${item.name}".`, 'success');
                 load();
-            } catch (e) { toast(e.message || 'Purge failed.', 'error'); }
-            setPurging(false);
+            } catch (e) {
+                toast(failureToast(e, REFUSED_PURGE_SNAPSHOT, 'Purge failed.'), 'error');
+            } finally {
+                purgingRef.current = false;
+                setPurging(false);
+            }
         }
 
         const sortArrow = (key) => (sort.key === key ? (sort.dir > 0 ? ' ▲' : ' ▼') : '');
@@ -184,21 +150,21 @@ export function createDeletedItemsPanel(platform) {
 
         return (
             <div className="p-4" style={{ display: 'flex', flexDirection: 'column', gap: 10, height: '100%', minHeight: 0 }}>
-                <div className="text-text-dim" style={{ fontSize: 12 }}>
-                    Final XML snapshots captured when a channel or code template was deleted. Select one to view,
-                    download, or purge it; select two of the same type to compare them; select several to purge them together.
-                </div>
+                <div className="text-text-dim" style={{ fontSize: 12 }}>{DELETED_ITEMS_DESCRIPTION}</div>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                     <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
-                        Show
+                        Show:
                         <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
                             <option>All</option>
                             <option>Channels</option>
                             <option>Code Templates</option>
                         </select>
                     </label>
-                    <input type="text" placeholder="Filter by name…" value={search}
-                        onChange={(e) => setSearch(e.target.value)} style={{ flex: '0 1 240px' }} />
+                    <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 12 }}>
+                        Filter:
+                        <input type="text" value={search}
+                            onChange={(e) => setSearch(e.target.value)} style={{ width: 220 }} />
+                    </label>
                     <div style={{ flex: 1 }} />
                     <span className="text-text-faint" style={{ fontSize: 12 }}>{visible.length} item(s)</span>
                 </div>
@@ -228,11 +194,11 @@ export function createDeletedItemsPanel(platform) {
                                     <tr key={keyOf(item)} className={selected.has(keyOf(item)) ? 'selected' : ''}
                                         style={{ cursor: 'pointer' }}
                                         onClick={(e) => onRowClick(item, e)}
-                                        onDoubleClick={() => viewXml(item)}>
+                                        onDoubleClick={() => { if (!purgingRef.current) viewXml(item); }}>
                                         <td>{item.type}</td>
                                         <td>{item.name}</td>
                                         <td className="mono" style={{ fontSize: 11 }}>{item.itemId}</td>
-                                        <td>{item.deletedBy || 'Unknown'}</td>
+                                        <td>{item.deletedBy || ''}</td>
                                         <td>{formatDateTime(item.dateDeleted)}</td>
                                     </tr>
                                 ))}

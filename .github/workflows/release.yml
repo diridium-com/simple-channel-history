@@ -132,6 +132,8 @@ jobs:
             exit 1
           fi
           echo "surefire report files: $reports"
+          # Node's test runner passes when its file pattern matches nothing, so count the web tests too.
+          bash scripts/check-web-tests.sh package/target/web-test-results.xml
 
       # plugin.xml and webadmin/plugin.json get their version from the pom when the zip is
       # built. Check what actually went into the zip, so a broken filter can't ship a placeholder.

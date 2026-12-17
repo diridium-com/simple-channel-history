@@ -203,7 +203,7 @@ public class CodeTemplateHistoryDialog extends JDialog {
                 toFront();
                 requestFocus();
             } catch (Exception e) {
-                RoleAccess.alertFailure(this, e, "You don't have permission to view this code template's history.");
+                RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_CODE_TEMPLATE_HISTORY);
             }
         });
     }
@@ -230,7 +230,7 @@ public class CodeTemplateHistoryDialog extends JDialog {
             DiffWindow dw = DiffWindow.create(this, "Code Template Diff - " + codeTemplateName, leftLabel, rightLabel, left, right);
             DiffWindow.showOverAdministrator(dw);
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to view this code template's history.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_VIEW_CODE_TEMPLATE_HISTORY);
         }
     }
 
@@ -282,7 +282,7 @@ public class CodeTemplateHistoryDialog extends JDialog {
                 loadHistory();
             }
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to revert this code template.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_REVERT_CODE_TEMPLATE);
         }
     }
 
@@ -294,16 +294,16 @@ public class CodeTemplateHistoryDialog extends JDialog {
 
         RevisionInfoTableModel model = (RevisionInfoTableModel) tblRevisions.getModel();
         RevisionInfo selectedRevision = model.getRevisionAt(row);
-        int revisionsToDelete = model.getRowCount() - row - 1;
+        // History rows: the server deletes every row older than the selected one, snapshot rows included.
+        int rowsToDelete = model.getRowCount() - row - 1;
 
-        if (revisionsToDelete <= 0) {
-            JOptionPane.showMessageDialog(this, "No older revisions to delete.", "Prune", JOptionPane.INFORMATION_MESSAGE);
+        // The menu item is disabled when nothing is older.
+        if (rowsToDelete <= 0) {
             return;
         }
 
         int confirm = JOptionPane.showConfirmDialog(this,
-                "Delete " + revisionsToDelete + " revision(s) older than " + selectedRevision.getShortHash() + "?\n" +
-                "This action cannot be undone.",
+                UiText.singlePruneConfirm(rowsToDelete, selectedRevision.getShortHash()),
                 "Confirm Prune",
                 JOptionPane.YES_NO_OPTION,
                 JOptionPane.WARNING_MESSAGE);
@@ -314,10 +314,10 @@ public class CodeTemplateHistoryDialog extends JDialog {
 
         try {
             int deleted = servlet.pruneCodeTemplateHistory(codeTemplateId, selectedRevision.getHash());
-            PlatformUI.MIRTH_FRAME.alertInformation(this, "Deleted " + deleted + " older revision(s).");
+            PlatformUI.MIRTH_FRAME.alertInformation(this, UiText.singlePruneResult(deleted));
             loadHistory();
         } catch (Exception e) {
-            RoleAccess.alertFailure(this, e, "You don't have permission to prune this code template's history.");
+            RoleAccess.alertFailure(this, e, UiText.REFUSED_PRUNE_CODE_TEMPLATE_HISTORY);
         }
     }
 }

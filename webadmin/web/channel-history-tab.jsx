@@ -5,6 +5,7 @@
  */
 
 import { allows, TASKS, SETTINGS_TAB } from './schi-core.js';
+import { NO_ACCESS } from './ui-text.js';
 import { createDeletedItemsPanel } from './deleted-items.jsx';
 import { createSnapshotsPanel } from './snapshots.jsx';
 import { createPrunePanel } from './prune.jsx';
@@ -31,7 +32,7 @@ export function registerChannelHistoryTab(platform) {
         const [busy, setBusy] = React.useState(false);
 
         if (!subTabs.length) {
-            return <div className="p-4 text-text-dim">Your role has no access to the channel history settings.</div>;
+            return <div className="p-4 text-text-dim">{NO_ACCESS}</div>;
         }
         const current = subTabs.find((t) => t.id === active) || subTabs[0];
         const Panel = current.Panel;

@@ -58,8 +58,9 @@ export function makeApi(api) {
         pruneCodeTemplatesPreview: (ids, rule) => prune('pruneCodeTemplatesPreview', ids, rule),
         pruneCodeTemplates: (ids, rule) => prune('pruneCodeTemplates', ids, rule),
         // Purging several deleted items: the snapshot row IDs, answered with the number purged.
-        purgeDeletedChannels: (ids) => api.post(`${EXT}/purgeDeletedChannels`, idSetXml(ids, 'long'), { contentType: 'application/xml' }),
-        purgeDeletedCodeTemplates: (ids) => api.post(`${EXT}/purgeDeletedCodeTemplates`, idSetXml(ids, 'long'), { contentType: 'application/xml' })
+        // No time limit, as for a snapshot and a prune.
+        purgeDeletedChannels: (ids) => api.post(`${EXT}/purgeDeletedChannels`, idSetXml(ids, 'long'), { contentType: 'application/xml', timeoutMs: null }),
+        purgeDeletedCodeTemplates: (ids) => api.post(`${EXT}/purgeDeletedCodeTemplates`, idSetXml(ids, 'long'), { contentType: 'application/xml', timeoutMs: null })
     };
 }
 
@@ -78,35 +79,22 @@ export function pruneParams(rule) {
         : { rule: 'olderThan', before: String(rule.before) };
 }
 
+// The engine's JSON for a result's failed list: an array, a bare string (one element), or { string: [...] | "..." }.
+// Returns an array of strings.
+function failedList(raw) {
+    let failed = raw;
+    if (failed && typeof failed === 'object' && !Array.isArray(failed)) failed = failed.string;
+    if (failed == null || failed === '') failed = [];
+    else if (!Array.isArray(failed)) failed = [failed];
+    return failed.map(String);
+}
+
 // Same shapes as normalizeSnapshotResult handles. Returns { rows, items, failed: [] }.
 export function normalizePruneResult(raw) {
     let r = raw;
     if (r && typeof r === 'object' && r['com.diridium.PruneResult']) r = r['com.diridium.PruneResult'];
     r = r || {};
-    let failed = r.failed;
-    if (failed && typeof failed === 'object' && !Array.isArray(failed)) failed = failed.string;
-    if (failed == null || failed === '') failed = [];
-    else if (!Array.isArray(failed)) failed = [failed];
-    return { rows: Number(r.rows) || 0, items: Number(r.items) || 0, failed: failed.map(String) };
-}
-
-// A request that failed as a whole, as one short reason: a refused permission (HTTP 403) in words,
-// anything else as its message.
-export function describeFailure(e) {
-    if (e && e.status === 403) return 'You are not authorized.';
-    return (e && e.message) || 'unknown error';
-}
-
-// The text with a full stop at the end if it has no closing punctuation, so joined parts read as sentences.
-export function asSentence(text) {
-    return /[.!?]$/.test(text) ? text : `${text}.`;
-}
-
-// The toast after purging several deleted items: purged of requested.
-export function purgedText(purged, requested) {
-    return purged < requested
-        ? `${purged} of ${requested} snapshots purged. The others were already purged.`
-        : `Purged ${purged} snapshots.`;
+    return { rows: Number(r.rows) || 0, items: Number(r.items) || 0, failed: failedList(r.failed) };
 }
 
 // One row of the Snapshots and Prune lists, from the engine's JSON, where numbers arrive as text: the date and the two
@@ -120,27 +108,12 @@ export function listItem(raw, type) {
     };
 }
 
-// The header tooltips of the two counts, as in the Swing Administrator.
-export const HISTORY_ROWS_TIP = "How many rows this item's history has, snapshots included. A prune lowers this count.";
-export const REVISIONS_TIP = "How many different revision numbers this item's history has. \"Keep the newest N revisions\" "
-    + 'counts these. A snapshot of an unchanged item adds a row and leaves this count the same.';
-
-// The progress line while a request runs: "Snapshotting 1 item...", "Pruning 12 items...".
-export function progressText(verb, items) {
-    return `${verb} ${items} ${items === 1 ? 'item' : 'items'}...`;
-}
-
-// The engine's JSON for a SnapshotResult may arrive wrapped in its class name, and its failed list as
-// an array, a bare string (one element), or { string: [...] | "..." }. Returns { snapshotted, unchanged, failed: [] }.
+// The engine's JSON for a SnapshotResult may arrive wrapped in its class name. Returns { snapshotted, unchanged, failed: [] }.
 export function normalizeSnapshotResult(raw) {
     let r = raw;
     if (r && typeof r === 'object' && r['com.diridium.SnapshotResult']) r = r['com.diridium.SnapshotResult'];
     r = r || {};
-    let failed = r.failed;
-    if (failed && typeof failed === 'object' && !Array.isArray(failed)) failed = failed.string;
-    if (failed == null || failed === '') failed = [];
-    else if (!Array.isArray(failed)) failed = [failed];
-    return { snapshotted: Number(r.snapshotted) || 0, unchanged: Number(r.unchanged) || 0, failed: failed.map(String) };
+    return { snapshotted: Number(r.snapshotted) || 0, unchanged: Number(r.unchanged) || 0, failed: failedList(r.failed) };
 }
 
 /* ---- what the user's role allows (ChannelHistoryTasks, 1:1) ---------------- */

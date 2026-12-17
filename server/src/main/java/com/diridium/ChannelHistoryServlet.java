@@ -47,6 +47,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     private DatabaseHistoryRepository repo;
     private SnapshotEndpoints snapshotEndpoints;
     private PruneEndpoints pruneEndpoints;
+    private DeletedItemEndpoints deletedItemEndpoints;
 
     private ChannelController channelController;
     private CodeTemplateController codeTemplateController;
@@ -63,11 +64,10 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
         ChannelRefusals refusals = new ChannelRefusals(this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
                 attributes -> audit(attributes, Outcome.FAILURE));
         snapshotEndpoints = new SnapshotEndpoints(new HistorySnapshots(channelController, codeTemplateController),
-                refusals::checkChannels, this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
-                () -> context.getUserId(), this::audit);
-        pruneEndpoints = new PruneEndpoints(new HistoryPruner(channelController, codeTemplateController),
-                refusals::checkChannels, refusals::refuse, this::doesUserHaveChannelRestrictions, this::isChannelRedacted,
+                refusals, () -> context.getUserId(), this::audit);
+        pruneEndpoints = new PruneEndpoints(new HistoryPruner(channelController, codeTemplateController), refusals,
                 this::audit);
+        deletedItemEndpoints = new DeletedItemEndpoints(repo, refusals, this::audit);
     }
 
     @Override
@@ -77,7 +77,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return repo.getChannelHistory(channelId);
         }
         catch(Exception e) {
-            log.warn("failed to get the history of channel {}", channelId, e);
+            log.error("failed to get the history of channel {}", channelId, e);
             throw new ClientException(e);
         }
     }
@@ -89,7 +89,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return repo.getChannelContent(channelId, revision);
         }
         catch(Exception e) {
-            log.warn("failed to get the content of channel {} at revision {}", channelId, revision, e);
+            log.error("failed to get the content of channel {} at revision {}", channelId, revision, e);
             throw new ClientException(e);
         }
     }
@@ -128,8 +128,9 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
 
             // Build new revert entry using the revision number from the history table
             String username = repo.getUserName(context.getUserId());
+            // -1 when the number can't be read; the note and the event then leave it out.
             int revisionNumber = repo.getChannelRevisionNumber(channelId, revision);
-            String newEntry = "(reverted to Rev " + revisionNumber + " by " + username + " at " + new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) + ")";
+            String newEntry = RevertNotes.entry(revisionNumber, username, new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()));
 
             // Combine: old description + revert history section at the end (newest first)
             StringBuilder newDesc = new StringBuilder(oldDesc);
@@ -148,13 +149,13 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
 
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put("channel", "Channel[id=" + channelId + ",name=" + channel.getName() + "]");
-            attributes.put("Reverted to revision", String.valueOf(revisionNumber));
+            RevertNotes.putRevision(attributes, revisionNumber);
             audit(attributes);
 
             return result;
         }
         catch (Exception e) {
-            log.warn("failed to revert Channel {} to revision {}", channelId, revision);
+            log.error("failed to revert Channel {} to revision {}", channelId, revision, e);
             throw new ClientException(e);
         }
     }
@@ -195,7 +196,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return repo.getCodeTemplateHistory(codeTemplateId);
         }
         catch(Exception e) {
-            log.warn("failed to get the history of code template {}", codeTemplateId, e);
+            log.error("failed to get the history of code template {}", codeTemplateId, e);
             throw new ClientException(e);
         }
     }
@@ -206,7 +207,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return repo.getCodeTemplateContent(codeTemplateId, revision);
         }
         catch(Exception e) {
-            log.warn("failed to get the content of code template {} at revision {}", codeTemplateId, revision, e);
+            log.error("failed to get the content of code template {} at revision {}", codeTemplateId, revision, e);
             throw new ClientException(e);
         }
     }
@@ -231,7 +232,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return true;
         }
         catch (Exception e) {
-            log.warn("failed to revert CodeTemplate {} to revision {}", codeTemplateId, revision, e);
+            log.error("failed to revert CodeTemplate {} to revision {}", codeTemplateId, revision, e);
             throw new ClientException(e);
         }
     }
@@ -239,7 +240,8 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
     @Override
     @CheckAuthorizedChannelId
     public int pruneChannelHistory(String channelId, String revision) throws ClientException {
-        checkPruneCutoff(repo.isChannelHistoryRow(channelId, revision), "channel", channelId, revision);
+        checkPruneCutoff(Lookups.orReport(() -> repo.isChannelHistoryRow(channelId, revision),
+                "history " + revision + " of channel " + channelId), "channel", channelId, revision);
         try {
             int deleted;
             // The engine controller's lock, as a prune by rule takes it, so a prune never overlaps a save or delete.
@@ -252,7 +254,9 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             try {
                 Channel ch = channelController.getChannelById(channelId);
                 if (ch != null) channelName = ch.getName();
-            } catch (Exception ignore) {}
+            } catch (Exception e) {
+                log.error("Could not look up the name of channel {}; the event names it Unknown", channelId, e);
+            }
 
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put("channel", "Channel[id=" + channelId + ",name=" + channelName + "]");
@@ -262,14 +266,15 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return deleted;
         }
         catch (Exception e) {
-            log.warn("failed to prune channel history for {} at revision {}", channelId, revision, e);
+            log.error("failed to prune channel history for {} at revision {}", channelId, revision, e);
             throw new ClientException(e);
         }
     }
 
     @Override
     public int pruneCodeTemplateHistory(String codeTemplateId, String revision) throws ClientException {
-        checkPruneCutoff(repo.isCodeTemplateHistoryRow(codeTemplateId, revision), "code template", codeTemplateId, revision);
+        checkPruneCutoff(Lookups.orReport(() -> repo.isCodeTemplateHistoryRow(codeTemplateId, revision),
+                "history " + revision + " of code template " + codeTemplateId), "code template", codeTemplateId, revision);
         try {
             int deleted;
             // The engine controller's lock, as a prune by rule takes it, so a prune never overlaps a save or delete.
@@ -282,7 +287,9 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             try {
                 CodeTemplate ct = codeTemplateController.getCodeTemplateById(codeTemplateId);
                 if (ct != null) templateName = ct.getName();
-            } catch (Exception ignore) {}
+            } catch (Exception e) {
+                log.error("Could not look up the name of code template {}; the event names it Unknown", codeTemplateId, e);
+            }
 
             Map<String, String> attributes = new LinkedHashMap<>();
             attributes.put("Code Template", templateName);
@@ -293,7 +300,7 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
             return deleted;
         }
         catch (Exception e) {
-            log.warn("failed to prune code template history for {} at revision {}", codeTemplateId, revision, e);
+            log.error("failed to prune code template history for {} at revision {}", codeTemplateId, revision, e);
             throw new ClientException(e);
         }
     }
@@ -312,70 +319,19 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
 
     // ========== Deleted Item Endpoints ==========
 
-    // A deleted channel's snapshot is addressed by its row number, so the engine's
-    // @CheckAuthorizedChannelId can't see which channel it belongs to. These endpoints apply the
-    // user's channel restrictions themselves (an authorization plugin such as rbac sets them).
-
     @Override
     public List<DeletedItemInfo> getDeletedChannels() throws ClientException {
-        try {
-            List<DeletedItemInfo> items = repo.getDeletedChannels();
-            if (doesUserHaveChannelRestrictions()) {
-                items.removeIf(item -> isChannelRedacted(item.getItemId()));
-            }
-            return items;
-        } catch (Exception e) {
-            log.warn("failed to get deleted channels", e);
-            throw new ClientException(e);
-        }
+        return deletedItemEndpoints.getDeletedChannels();
     }
 
     @Override
     public String getDeletedChannelContent(long id) throws ClientException {
-        checkDeletedChannelAuthorized(id, null);
-        try {
-            return repo.getDeletedChannelContent(id);
-        } catch (Exception e) {
-            log.warn("failed to get deleted channel content for id {}", id, e);
-            throw new ClientException(e);
-        }
+        return deletedItemEndpoints.getDeletedChannelContent(id);
     }
 
     @Override
     public boolean purgeDeletedChannel(long id) throws ClientException {
-        DeletedItemInfo info = repo.getDeletedChannelInfo(id);
-        checkDeletedChannelAuthorized(id, info);
-        try {
-            // Nothing to purge: report it rather than a success.
-            if (info == null || repo.purgeDeletedChannel(id) == 0) {
-                return false;
-            }
-
-            Map<String, String> attributes = new LinkedHashMap<>();
-            attributes.put("channel", "Channel[id=" + info.getItemId() + ",name=" + info.getName() + "]");
-            audit(attributes);
-
-            return true;
-        } catch (Exception e) {
-            log.warn("failed to purge deleted channel id {}", id, e);
-            throw new ClientException(e);
-        }
-    }
-
-    /**
-     * Refuses a restricted user a snapshot of a channel outside their restrictions. A snapshot that
-     * can't be found is refused too, so a restricted user can't learn which row numbers exist.
-     * Unrestricted users skip the lookup.
-     */
-    private void checkDeletedChannelAuthorized(long id, DeletedItemInfo info) {
-        if (doesUserHaveChannelRestrictions()) {
-            if (info == null) {
-                info = repo.getDeletedChannelInfo(id);
-            }
-            if (info == null || isChannelRedacted(info.getItemId())) {
-                throw new MirthApiException(Status.FORBIDDEN);
-            }
-        }
+        return deletedItemEndpoints.purgeDeletedChannel(id);
     }
 
     @Override
@@ -385,43 +341,17 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
 
     @Override
     public List<DeletedItemInfo> getDeletedCodeTemplates() throws ClientException {
-        try {
-            return repo.getDeletedCodeTemplates();
-        } catch (Exception e) {
-            log.warn("failed to get deleted code templates", e);
-            throw new ClientException(e);
-        }
+        return deletedItemEndpoints.getDeletedCodeTemplates();
     }
 
     @Override
     public String getDeletedCodeTemplateContent(long id) throws ClientException {
-        try {
-            return repo.getDeletedCodeTemplateContent(id);
-        } catch (Exception e) {
-            log.warn("failed to get deleted code template content for id {}", id, e);
-            throw new ClientException(e);
-        }
+        return deletedItemEndpoints.getDeletedCodeTemplateContent(id);
     }
 
     @Override
     public boolean purgeDeletedCodeTemplate(long id) throws ClientException {
-        try {
-            DeletedItemInfo info = repo.getDeletedCodeTemplateInfo(id);
-            // Nothing to purge: report it rather than a success.
-            if (info == null || repo.purgeDeletedCodeTemplate(id) == 0) {
-                return false;
-            }
-
-            Map<String, String> attributes = new LinkedHashMap<>();
-            attributes.put("Code Template", info.getName());
-            attributes.put("Code Template ID", info.getItemId());
-            audit(attributes);
-
-            return true;
-        } catch (Exception e) {
-            log.warn("failed to purge deleted code template id {}", id, e);
-            throw new ClientException(e);
-        }
+        return deletedItemEndpoints.purgeDeletedCodeTemplate(id);
     }
 
     @Override
@@ -478,10 +408,13 @@ public class ChannelHistoryServlet extends MirthServlet implements ChannelHistor
         audit(attributes, Outcome.SUCCESS);
     }
 
+    /** Never throws: the work the event records is done by now (see {@link Events}). */
     private void audit(Map<String, String> attributes, Outcome outcome) {
-        ServerEvent event = new ServerEvent(serverId, PLUGIN_NAME, Level.INFORMATION, outcome, attributes);
-        event.setUserId(getCurrentUserId());
-        event.setIpAddress(getRequestIpAddress());
-        eventController.dispatchEvent(event);
+        Events.dispatchOrLog(() -> {
+            ServerEvent event = new ServerEvent(serverId, PLUGIN_NAME, Level.INFORMATION, outcome, attributes);
+            event.setUserId(getCurrentUserId());
+            event.setIpAddress(getRequestIpAddress());
+            eventController.dispatchEvent(event);
+        }, attributes);
     }
 }

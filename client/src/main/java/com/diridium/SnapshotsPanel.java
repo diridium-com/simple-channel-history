@@ -6,7 +6,7 @@ package com.diridium;
 import java.awt.BorderLayout;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Consumer;
 
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -32,11 +32,14 @@ public class SnapshotsPanel extends JPanel {
     private JCheckBox chkIncludeUnchanged;
     private JButton btnSnapshot;
 
-    /** @param reloadLists asks the settings tab to reload the lists of both the Snapshots and the Prune sub-tab */
-    public SnapshotsPanel(Runnable reloadLists) {
+    /**
+     * @param reloadLists asks the settings tab to reload the lists of both the Snapshots and the Prune sub-tab
+     * @param busy        told true when a snapshot request starts and false when it ends
+     */
+    public SnapshotsPanel(Runnable reloadLists, Consumer<Boolean> busy) {
         this.reloadLists = reloadLists;
         setLayout(new BorderLayout());
-        list = new HistoryItemListPanel(this::updateButtonStates);
+        list = new HistoryItemListPanel(UiText.SNAPSHOTS_DESCRIPTION, this::updateButtonStates, busy);
 
         chkIncludeUnchanged = new JCheckBox("Include unchanged items");
         chkIncludeUnchanged.setToolTipText("Also write a row for items that haven't changed since their newest history row.");
@@ -56,11 +59,6 @@ public class SnapshotsPanel extends JPanel {
         list.setData(loaded);
     }
 
-    /** True while a snapshot request runs. */
-    boolean isRunning() {
-        return list.isRunning();
-    }
-
     private void updateButtonStates() {
         // The list may call this before the constructor has added the controls below it.
         if (btnSnapshot == null) {
@@ -76,11 +74,10 @@ public class SnapshotsPanel extends JPanel {
             return;
         }
         List<HistoryItemInfo> selected = list.getSelectedItems();
-        List<String> channelIds = SnapshotPlan.idsOfType(selected, DeletedItemInfo.TYPE_CHANNEL);
-        List<String> codeTemplateIds = SnapshotPlan.idsOfType(selected, DeletedItemInfo.TYPE_CODE_TEMPLATE);
-        Map<String, String> nameById = SnapshotPlan.namesById(selected);
+        List<String> channelIds = ItemLists.idsOfType(selected, DeletedItemInfo.TYPE_CHANNEL);
+        List<String> codeTemplateIds = ItemLists.idsOfType(selected, DeletedItemInfo.TYPE_CODE_TEMPLATE);
         boolean includeUnchanged = chkIncludeUnchanged.isSelected();
-        list.setRunning(true, SnapshotPlan.progress("Snapshotting", channelIds.size() + codeTemplateIds.size()));
+        list.setRunning(true, UiText.progress("Snapshotting", channelIds.size() + codeTemplateIds.size()));
 
         // One request per type: the server copies in the database, and splits a long list itself.
         new SwingWorker<SnapshotResult, Void>() {
@@ -99,12 +96,16 @@ public class SnapshotsPanel extends JPanel {
             /** A request that fails as a whole adds one failure line for the request. */
             private void send(SnapshotResult result, List<String> ids, boolean channels) {
                 try {
-                    result.add(channels ? svc.snapshotChannels(new LinkedHashSet<>(ids), includeUnchanged)
-                            : svc.snapshotCodeTemplates(new LinkedHashSet<>(ids), includeUnchanged));
+                    SnapshotResult response = channels ? svc.snapshotChannels(new LinkedHashSet<>(ids), includeUnchanged)
+                            : svc.snapshotCodeTemplates(new LinkedHashSet<>(ids), includeUnchanged);
+                    // The server names a failed item by its ID: a channel's from the channels, not the templates.
+                    response.setFailed(ItemLists.failuresNamed(response.getFailed(), selected,
+                            channels ? DeletedItemInfo.TYPE_CHANNEL : DeletedItemInfo.TYPE_CODE_TEMPLATE));
+                    result.add(response);
                 } catch (Exception e) {
                     log.error("Snapshot request failed", e);
-                    result.getFailed().add(SnapshotPlan.requestFailure(channels ? "Channels" : "Code templates",
-                            HistoryItemListPanel.describe(e)));
+                    result.getFailed().add(UiText.requestFailure(channels ? "Channels" : "Code templates",
+                            UiText.describe(e)));
                 }
             }
 
@@ -114,7 +115,7 @@ public class SnapshotsPanel extends JPanel {
                 try {
                     SnapshotResult result = get();
                     ResultDialog.show(SnapshotsPanel.this, SnapshotPlan.summary(result, includeUnchanged),
-                            SnapshotPlan.failures(result.getFailed(), nameById));
+                            result.getFailed());
                 } catch (Exception e) {
                     PlatformUI.MIRTH_FRAME.alertThrowable(PlatformUI.MIRTH_FRAME, e);
                 }

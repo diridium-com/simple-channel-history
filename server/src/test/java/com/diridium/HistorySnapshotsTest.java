@@ -5,14 +5,12 @@ package com.diridium;
 
 import static org.junit.Assert.*;
 
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import org.apache.ibatis.exceptions.PersistenceException;
 import org.junit.Test;
 
 public class HistorySnapshotsTest {
@@ -64,19 +62,6 @@ public class HistorySnapshotsTest {
     }
 
     @Test
-    public void testChunksStayUnderTheDatabasesParameterLimits() {
-        List<String> ids = new ArrayList<>();
-        for (int i = 0; i < 2500; i++) {
-            ids.add("id" + i);
-        }
-        ids.add("id7"); // a repeat is dropped
-        List<List<String>> chunks = HistorySnapshots.chunks(ids);
-        assertEquals(List.of(1000, 1000, 500), chunks.stream().map(List::size).toList());
-        assertEquals("id1000", chunks.get(1).get(0));
-        assertEquals(List.of(), HistorySnapshots.chunks(List.of()));
-    }
-
-    @Test
     public void testResultsAddUp() {
         SnapshotResult total = new SnapshotResult();
         SnapshotResult first = new SnapshotResult();
@@ -114,25 +99,6 @@ public class HistorySnapshotsTest {
         assertEquals(0L, none.getLastHistoryDate());
         assertEquals(0, none.getHistoryRows());
         assertEquals(0, none.getRevisions());
-    }
-
-    @Test
-    public void testAFailedChunkGivesTheRootCauseNotTheStatement() {
-        Exception mybatis = new PersistenceException("\n### Error updating database.  Cause: java.sql.SQLException: "
-                + "Deadlock found\n### SQL: DELETE FROM channel_history WHERE id IN (?, ?, ?)",
-                new SQLException("Deadlock found when trying to get lock"));
-        assertEquals("SQLException: Deadlock found when trying to get lock", HistorySnapshots.reason(mybatis));
-        assertEquals("IllegalStateException", HistorySnapshots.reason(new IllegalStateException()));
-        assertEquals("IllegalStateException", HistorySnapshots.reason(new IllegalStateException("  ")));
-    }
-
-    @Test(timeout = 5000)
-    public void testACauseChainThatLoopsStops() {
-        Exception a = new IllegalStateException("a");
-        Exception b = new IllegalArgumentException("b");
-        a.initCause(b);
-        b.initCause(a);
-        assertEquals("IllegalArgumentException: b", HistorySnapshots.reason(a));
     }
 
     @Test

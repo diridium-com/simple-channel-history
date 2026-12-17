@@ -17,9 +17,11 @@ import javax.ws.rs.core.Response.Status;
 import com.mirth.connect.client.core.api.MirthApiException;
 
 /**
- * Refuses the bulk requests (snapshot, prune, purge of several snapshots) that name a channel outside the user's
- * restrictions: one FAILURE event, then HTTP 403. These operations aren't auditable, so the engine writes no event
- * for them, refused or not. The servlet hands in what only it can do: the restrictions and the event.
+ * The user's channel restrictions, which an authorization plugin such as rbac sets, for every endpoint the engine's
+ * {@code @CheckAuthorizedChannelId} can't check: the lists and the requests that name deleted snapshots by row number,
+ * and the bulk requests (snapshot, prune, purge of several snapshots). A bulk request that names a channel outside
+ * the restrictions is refused with one FAILURE event, then HTTP 403; these operations aren't auditable, so the engine
+ * writes no event for them, refused or not. The servlet hands in what only it can do: the restrictions and the event.
  */
 class ChannelRefusals {
 
@@ -52,6 +54,16 @@ class ChannelRefusals {
                 throw new MirthApiException(Status.FORBIDDEN);
             }
         }
+    }
+
+    /** True when the user's role restricts which channels they see. */
+    boolean restricted() {
+        return hasChannelRestrictions.getAsBoolean();
+    }
+
+    /** True when the channel is outside the user's restrictions. */
+    boolean outside(String channelId) {
+        return isChannelRedacted.test(channelId);
     }
 
     /** Writes the FAILURE event for an action and the number of items it named, and returns the HTTP 403 to throw. */

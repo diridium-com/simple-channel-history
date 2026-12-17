@@ -194,12 +194,12 @@ public class HistoryPrunerTest {
     @Test
     public void testPruneChunksAreSmallerThanSnapshotChunks() {
         int size = HistoryPruner.PRUNE_CHUNK_SIZE;
-        assertTrue("a prune chunk reads its items' rows into memory", size < HistorySnapshots.CHUNK_SIZE);
+        assertTrue("a prune chunk reads its items' rows into memory", size < Chunks.SIZE);
         List<String> ids = new ArrayList<>();
         for (int i = 0; i < 2 * size + 50; i++) {
             ids.add("c" + i);
         }
-        List<List<String>> chunks = HistorySnapshots.chunks(ids, size);
+        List<List<String>> chunks = Chunks.of(ids, size);
         assertEquals(List.of(size, size, 50), chunks.stream().map(List::size).toList());
     }
 

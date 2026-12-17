@@ -6,37 +6,17 @@ package com.diridium;
 import static org.junit.Assert.*;
 
 import java.util.List;
-import java.util.Set;
 
 import org.junit.Test;
 
 public class DeletedItemPurgerTest {
 
-    private static DeletedItemInfo item(long id, String type) {
-        DeletedItemInfo info = new DeletedItemInfo();
-        info.setId(id);
-        info.setType(type);
-        return info;
-    }
-
-    // Built in each test, not once in a static field, so PIT's mutants meet fresh objects.
-    private static List<DeletedItemInfo> items() {
-        return List.of(item(7, DeletedItemInfo.TYPE_CHANNEL), item(3, DeletedItemInfo.TYPE_CODE_TEMPLATE),
-                item(5, DeletedItemInfo.TYPE_CHANNEL));
-    }
-
-    @Test
-    public void testIdsOfTypeKeepsOrderAndSplitsByType() {
-        assertEquals(List.of(7L, 5L), List.copyOf(DeletedItemPurger.idsOfType(items(), DeletedItemInfo.TYPE_CHANNEL)));
-        assertEquals(Set.of(3L), DeletedItemPurger.idsOfType(items(), DeletedItemInfo.TYPE_CODE_TEMPLATE));
-        assertTrue(DeletedItemPurger.idsOfType(List.of(), DeletedItemInfo.TYPE_CHANNEL).isEmpty());
-    }
-
     @Test
     public void testConfirmationTexts() {
-        assertEquals("Permanently delete the snapshot for \"ADT\"?\nThis action cannot be undone.",
+        assertEquals("Permanently delete the snapshot for \"ADT\"?\nThis cannot be undone.",
                 DeletedItemPurger.confirmOne("ADT"));
-        assertEquals("Permanently delete 3 snapshots? This cannot be undone.", DeletedItemPurger.confirmMany(3));
+        assertEquals("Permanently delete 3 snapshots?\nThis cannot be undone.", DeletedItemPurger.confirmMany(3));
+        assertEquals("The snapshot for \"ADT\" was already purged.", DeletedItemPurger.alreadyPurged("ADT"));
     }
 
     private static DeletedItemPurger.TypeOutcome channels(int requested, int purged, String failure) {
@@ -75,14 +55,6 @@ public class DeletedItemPurgerTest {
                 DeletedItemPurger.manyMessage(List.of(channels(2, 0, "you are not authorized."), templates(0, 0, null))));
         assertEquals("Channels: A. Code templates: B.",
                 DeletedItemPurger.manyMessage(List.of(channels(2, 0, "A"), templates(1, 0, "B"))));
-    }
-
-    @Test
-    public void testEachPartEndsAsASentence() {
-        assertEquals("Ends here.", DeletedItemPurger.sentence("Ends here"));
-        assertEquals("Ends here.", DeletedItemPurger.sentence("Ends here."));
-        assertEquals("Really?", DeletedItemPurger.sentence("Really?"));
-        assertEquals("Stop!", DeletedItemPurger.sentence("Stop!"));
     }
 
     @Test

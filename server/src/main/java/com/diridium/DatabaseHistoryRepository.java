@@ -24,7 +24,7 @@ import com.mirth.connect.server.util.SqlConfig;
 /**
  * Database-backed repository for storing channel and code template history.
  */
-public class DatabaseHistoryRepository {
+public class DatabaseHistoryRepository implements DeletedItemStore {
 
     private static DatabaseHistoryRepository instance;
     private static final Logger log = LoggerFactory.getLogger(DatabaseHistoryRepository.class);
@@ -97,7 +97,6 @@ public class DatabaseHistoryRepository {
                 history.add(ri);
             }
         } catch (Exception e) {
-            log.error("Failed to get channel history for {}", channelId, e);
             throw new RuntimeException(e);
         }
 
@@ -114,7 +113,6 @@ public class DatabaseHistoryRepository {
             return SqlConfig.getInstance().getSqlSessionManager()
                     .selectOne(stmt("getChannelContent"), params);
         } catch (Exception e) {
-            log.error("Failed to get channel content for {} at history {}", channelId, historyId, e);
             throw new RuntimeException(e);
         }
     }
@@ -197,7 +195,6 @@ public class DatabaseHistoryRepository {
                 history.add(ri);
             }
         } catch (Exception e) {
-            log.error("Failed to get code template history for {}", codeTemplateId, e);
             throw new RuntimeException(e);
         }
 
@@ -214,7 +211,6 @@ public class DatabaseHistoryRepository {
             return SqlConfig.getInstance().getSqlSessionManager()
                     .selectOne(stmt("getCodeTemplateContent"), params);
         } catch (Exception e) {
-            log.error("Failed to get code template content for {} at history {}", codeTemplateId, historyId, e);
             throw new RuntimeException(e);
         }
     }
@@ -281,7 +277,6 @@ public class DatabaseHistoryRepository {
             log.info("Pruned {} older history entries for channel {}", deleted, channelId);
             return deleted;
         } catch (Exception e) {
-            log.error("Failed to prune channel history for {}", channelId, e);
             throw new RuntimeException(e);
         }
     }
@@ -297,7 +292,6 @@ public class DatabaseHistoryRepository {
             log.info("Pruned {} older history entries for code template {}", deleted, codeTemplateId);
             return deleted;
         } catch (Exception e) {
-            log.error("Failed to prune code template history for {}", codeTemplateId, e);
             throw new RuntimeException(e);
         }
     }
@@ -340,6 +334,7 @@ public class DatabaseHistoryRepository {
         }
     }
 
+    @Override
     public List<DeletedItemInfo> getDeletedChannels() {
         List<DeletedItemInfo> items = new ArrayList<>();
 
@@ -358,13 +353,13 @@ public class DatabaseHistoryRepository {
                 items.add(info);
             }
         } catch (Exception e) {
-            log.error("Failed to get deleted channels", e);
             throw new RuntimeException(e);
         }
 
         return items;
     }
 
+    @Override
     public List<DeletedItemInfo> getDeletedCodeTemplates() {
         List<DeletedItemInfo> items = new ArrayList<>();
 
@@ -383,33 +378,34 @@ public class DatabaseHistoryRepository {
                 items.add(info);
             }
         } catch (Exception e) {
-            log.error("Failed to get deleted code templates", e);
             throw new RuntimeException(e);
         }
 
         return items;
     }
 
+    @Override
     public String getDeletedChannelContent(long id) {
         try {
             return SqlConfig.getInstance().getSqlSessionManager()
                     .selectOne(stmt("getDeletedChannelContent"), id);
         } catch (Exception e) {
-            log.error("Failed to get deleted channel content for id {}", id, e);
             throw new RuntimeException(e);
         }
     }
 
+    @Override
     public String getDeletedCodeTemplateContent(long id) {
         try {
             return SqlConfig.getInstance().getSqlSessionManager()
                     .selectOne(stmt("getDeletedCodeTemplateContent"), id);
         } catch (Exception e) {
-            log.error("Failed to get deleted code template content for id {}", id, e);
             throw new RuntimeException(e);
         }
     }
 
+    /** The deleted channel snapshot with this row ID, or null when there is none; a database error is thrown. */
+    @Override
     public DeletedItemInfo getDeletedChannelInfo(long id) {
         try {
             Map<String, Object> row = SqlConfig.getInstance().getSqlSessionManager()
@@ -425,11 +421,12 @@ public class DatabaseHistoryRepository {
             info.setDateDeleted(ts != null ? ts.getTime() : 0L);
             return info;
         } catch (Exception e) {
-            log.error("Failed to get deleted channel info for id {}", id, e);
-            return null;
+            throw new RuntimeException(e);
         }
     }
 
+    /** The deleted code template snapshot with this row ID, or null when there is none; a database error is thrown. */
+    @Override
     public DeletedItemInfo getDeletedCodeTemplateInfo(long id) {
         try {
             Map<String, Object> row = SqlConfig.getInstance().getSqlSessionManager()
@@ -445,12 +442,12 @@ public class DatabaseHistoryRepository {
             info.setDateDeleted(ts != null ? ts.getTime() : 0L);
             return info;
         } catch (Exception e) {
-            log.error("Failed to get deleted code template info for id {}", id, e);
-            return null;
+            throw new RuntimeException(e);
         }
     }
 
     /** @return the number of snapshots deleted: 1, or 0 if there was none with that id */
+    @Override
     public int purgeDeletedChannel(long id) {
         try {
             int deleted = SqlConfig.getInstance().getSqlSessionManager()
@@ -458,12 +455,12 @@ public class DatabaseHistoryRepository {
             log.info("Purged {} deleted channel snapshot(s) with id {}", deleted, id);
             return deleted;
         } catch (Exception e) {
-            log.error("Failed to purge deleted channel id {}", id, e);
             throw new RuntimeException(e);
         }
     }
 
     /** @return the number of snapshots deleted: 1, or 0 if there was none with that id */
+    @Override
     public int purgeDeletedCodeTemplate(long id) {
         try {
             int deleted = SqlConfig.getInstance().getSqlSessionManager()
@@ -471,7 +468,6 @@ public class DatabaseHistoryRepository {
             log.info("Purged {} deleted code template snapshot(s) with id {}", deleted, id);
             return deleted;
         } catch (Exception e) {
-            log.error("Failed to purge deleted code template id {}", id, e);
             throw new RuntimeException(e);
         }
     }

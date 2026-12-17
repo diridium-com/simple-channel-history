@@ -55,14 +55,15 @@ public class PruneRulesTest {
     }
 
     @Test
-    public void testTheNewestRowIsKeptWhenOlderRowsCarryHigherRevisions() {
+    public void testAnEarlierItemsHigherRevisionsDontOutrankTheCurrentItems() {
         // A channel deleted while the plugin was off, then re-created with the same ID: its old rows (revisions 48,
-        // 49) have lower ids than the new item's rows, which start again at revision 1.
+        // 49) have lower ids than the new item's rows, which start again at revision 1. Each revision ranks by its
+        // newest row, so the current item's revisions 3 and 2 are the newest two.
         List<PruneRules.Row> rows = new ArrayList<>(saves("A", 1, 48, 49));
         rows.addAll(saves("A", 10, 1, 2, 3));
         PruneRules.Selection s = PruneRules.select(rows, keep(2));
-        assertEquals("revisions 1, 2 and 3 have two newer ones, but row 12 is the newest", List.of(10L, 11L), s.ids());
-        assertFalse(s.ids().contains(12L));
+        assertEquals(List.of(1L, 2L, 10L), s.ids());
+        assertEquals("keep 1 still keeps the newest row", List.of(1L, 2L, 10L, 11L), PruneRules.select(rows, keep(1)).ids());
     }
 
     @Test

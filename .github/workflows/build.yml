@@ -90,8 +90,17 @@ jobs:
             echo "label_as=$MC_VERSION" >> "$GITHUB_OUTPUT"
           fi
 
+      # One leg saves the cache and the other only restores it, so the two don't race to save the same key.
       - name: Cache OIE distribution
+        if: matrix.java == '17'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .oie-dist
+          key: oie-dist-${{ steps.engine.outputs.mc_version }}-${{ steps.engine.outputs.dist_sha256 }}
+
+      - name: Restore the OIE distribution
+        if: matrix.java != '17'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .oie-dist
           key: oie-dist-${{ steps.engine.outputs.mc_version }}-${{ steps.engine.outputs.dist_sha256 }}
@@ -123,6 +132,8 @@ jobs:
             exit 1
           fi
           echo "surefire report files: $reports"
+          # Node's test runner passes when its file pattern matches nothing, so count the web tests too.
+          bash scripts/check-web-tests.sh package/target/web-test-results.xml
 
       # Nothing else loads the CLIENT libraries plugin.xml names; only the Swing Administrator does.
       - name: Check the zip has every library plugin.xml names
@@ -143,24 +154,41 @@ jobs:
 
       # One leg fills the e2e downloads cache, so the two legs don't race to save it; the e2e jobs only restore
       # it. prefetch.py checks each cached file against its pinned SHA-256 and downloads only what is missing.
-      - name: Cache e2e downloads
+      - name: Restore the e2e downloads
+        id: e2e-downloads
         if: matrix.java == '17'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .e2e-downloads
           key: e2e-downloads-${{ hashFiles('e2e/engines.txt', 'e2e/upgrade-sources.txt', 'e2e/rbac-source.txt') }}
 
+      # run.py downloads whatever the cache lacks, so a failed prefetch is a warning, not a failed build.
       - name: Fetch the e2e downloads
+        id: prefetch
         if: matrix.java == '17'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
-        run: python3 e2e/prefetch.py .e2e-downloads
+        run: |
+          if python3 e2e/prefetch.py .e2e-downloads; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Prefetching the e2e downloads failed; the e2e jobs download what the cache lacks."
+          fi
+
+      # Saved only when every file arrived: a key that is already cached is never saved again, so a partial set
+      # saved under it would send every later run back to the release downloads for the rest.
+      - name: Save the e2e downloads
+        if: matrix.java == '17' && steps.e2e-downloads.outputs.cache-hit != 'true' && steps.prefetch.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .e2e-downloads
+          key: ${{ steps.e2e-downloads.outputs.cache-primary-key }}
 
   # Installs the zip into the released OIE engine through its own installer, the way a
   # user would, and runs the scenarios in e2e/run.py: fresh install, upgrade from each
   # release in e2e/upgrade-sources.txt, uninstall, rbac (the release in
-  # e2e/rbac-source.txt installed alongside), chunks (not on Oracle) and, on MySQL and SQL
-  # Server, collation. One job per database and Java: the engine runs
+  # e2e/rbac-source.txt installed alongside), chunks (not on Oracle, and not on Java 21)
+  # and, on MySQL and SQL Server, collation. One job per database and Java: the engine runs
   # on 17 and on 21, the Java the OIE 4.7.0 installers bundle.
   e2e:
     needs: build
@@ -230,10 +258,9 @@ jobs:
           fi
           relabel=()
           if [ -n "$LABEL_AS" ]; then relabel=(--label-as "$LABEL_AS"); fi
-          # The chunks scenario runs on Java 17 only, to keep the Java 21 jobs short. If the matrix drops 17,
-          # run it on the lowest Java left.
+          # The Java 21 jobs skip the chunks scenario to stay short; every other Java in the matrix runs it.
           skip=()
-          if [ "$JAVA" != "17" ]; then skip=(--skip chunks); fi
+          if [ "$JAVA" = "21" ]; then skip=(--skip chunks); fi
           python3 e2e/run.py --db "$DB" --zip "${zips[0]}" --tarball ".oie-dist/$OIE_TARBALL" --work "$RUNNER_TEMP/e2e" \
             --download-cache .e2e-downloads "${relabel[@]}" "${skip[@]}"
 
