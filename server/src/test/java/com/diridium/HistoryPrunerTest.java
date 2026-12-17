@@ -82,11 +82,14 @@ public class HistoryPrunerTest {
         second.setRows(3);
         second.setItems(2);
         second.setFailed(null); // a result decoded without a failed list adds nothing
+        PruneResult third = new PruneResult();
+        third.setFailed(new ArrayList<>(List.of("B: the delete failed")));
         total.add(first);
         total.add(second);
+        total.add(third);
         assertEquals(7, total.getRows());
         assertEquals(3, total.getItems());
-        assertEquals(List.of("A: boom"), total.getFailed());
+        assertEquals(List.of("A: boom", "B: the delete failed"), total.getFailed());
         assertEquals(0, new PruneResult().getRows());
         assertTrue(new PruneResult().getFailed().isEmpty());
     }
