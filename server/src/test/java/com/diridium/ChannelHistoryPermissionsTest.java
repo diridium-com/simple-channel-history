@@ -103,6 +103,18 @@ public class ChannelHistoryPermissionsTest {
     }
 
     @Test
+    public void testEachPermissionSaysWhatItCovers() {
+        Map<String, String> byName = new HashMap<>();
+        for (ExtensionPermission permission : new ChannelHistoryPermissions().getExtensionPermissions()) {
+            byName.put(permission.getDisplayName(), permission.getDescription());
+        }
+        assertEquals("Prune the history of channels and code templates by a rule.",
+                byName.get(ChannelHistoryTasks.PRUNE_HISTORY_PERMISSION));
+        assertEquals("Simple Channel History endpoints that need the engine's " + Permissions.CHANNELS_MANAGE
+                + " permission.", byName.get(Permissions.CHANNELS_MANAGE));
+    }
+
+    @Test
     public void testPruneHistoryIsAPermissionOfItsOwnWithTheFourPruneOperationsAndItsTask() {
         ExtensionPermission prune = null;
         for (ExtensionPermission permission : new ChannelHistoryPermissions().getExtensionPermissions()) {
