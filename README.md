@@ -46,7 +46,7 @@ The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, 
 - SQL Server
 - Derby
 
-Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping the newest 10 revisions of 100 channels with 128 revisions each, most revisions in 15 or 16 rows (182,800 rows deleted), took 5 minutes on Derby. On PostgreSQL, the same rule on 100 channels with 2,048 revisions each (203,700 rows deleted) took 34 seconds. Channel saves wait while a prune runs, on every database. A smaller history is fine on Derby: keeping the newest 10 revisions of one channel with 2,001 rows took 1.8 seconds. With a history as large as these, use another database or expect to wait.
+Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping the newest 10 revisions of 100 channels with 128 revisions each, most revisions in 15 or 16 rows (182,800 rows deleted), took far longer on Derby than the same rule took on PostgreSQL for 100 channels with 2,048 revisions each, which deleted more rows (203,700). Channel saves wait while a prune runs, on every database. A smaller history, such as one channel with 2,001 rows, is fine on Derby. With a history as large as these, use another database or expect to wait.
 
 ## Building
 

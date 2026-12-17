@@ -105,8 +105,8 @@ class HistoryPruner {
     /**
      * Items per chunk when pruning. Each chunk reads its items' history rows (keys only) into memory and holds the
      * engine controller's lock while it deletes, so its cost follows its rows, not its items. On PostgreSQL
-     * (2026-12-12), 100 channels with 128 revisions each took 1.4 seconds; with 2,048 revisions each (204,800 rows)
-     * it took 34 seconds, saves waited throughout, and the keys took about 130 MB of the default 256 MB heap.
+     * (2026-12-12), with 100 channels of 2,048 revisions each (204,800 rows), saves waited throughout the prune and
+     * the keys took about 130 MB of the default 256 MB heap.
      */
     // ponytail: rows per chunk are unbounded, near the default heap at about 200,000; add a row budget per chunk,
     // or rank the revisions in SQL, if real histories grow that big.

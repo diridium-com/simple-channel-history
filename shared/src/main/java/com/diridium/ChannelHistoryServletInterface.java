@@ -175,8 +175,8 @@ public interface ChannelHistoryServletInterface extends BaseServletInterface {
 
     // The snapshot operations aren't auditable: the servlet writes one event per request with the user, the address,
     // the counts and the names written. The engine's own event for an auditable operation looks up every channel in
-    // a channelIds parameter one at a time, each look-up refreshing its channel cache, which made a request of 50
-    // take 4 seconds on an engine with 400 channels (measured 2026-12-09).
+    // a channelIds parameter one at a time, each look-up refreshing its channel cache, which made each request
+    // several times slower on an engine with 400 channels (measured 2026-12-09).
 
     @GET
     @Path("/channelSnapshotList")
