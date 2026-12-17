@@ -102,6 +102,18 @@ The engine's libraries are compile-time dependencies, at the versions the engine
 
 **Compiled against 4.7.0 again** (2026-10-25). OIE 4.7.0 was published on 2026-10-21. Its tag is commit `f9ba73e28`, and its `oie_unix_4_7_0.tar.gz` has the SHA-256 `ab08558873dc6be1e474afaacc46efe94d29c945cd3381c10d0ae548ecb429de`, the same commit and tarball 2.9.0 was tested against, so that testing applies to the published engine. `mc.version` is now 4.7.0 and `plugin.supported.mc.versions` is back to `${mc.version}`, which ends the exception above. CI's e2e runs no longer relabel the zips: they install them into 4.7.0 itself, and an upgrade from a release built for an older engine starts on that engine (`e2e/engines.txt`) and upgrades it to 4.7.0 under the plugin. The tarball's SHA-256 is now pinned in the POM (`oie.dist.sha256`). `scripts/install-engine-jars.sh`, which CI now runs as well, checks the download against it, and so does CI's e2e job. Before, each check compared the tarball with the release's `sha256sums` fetched during the run, which shows only that the download matches what the release lists that day, not that it is the tarball the plugin was tested on.
 
+## Checked downloads
+
+Added 2026-12-16, for 2.10.0.
+
+CI runs every Maven command with `-C` (`MAVEN_ARGS` in both workflows), so a download from Maven Central whose checksum doesn't match fails the build instead of printing a warning. The checksum comes from the same server as the file. It detects damage on the way; anyone able to replace a file on Central could replace its checksum too.
+
+The build also runs Node.js to make the web administrator bundle, which ships in the zip. frontend-maven-plugin downloads Node from nodejs.org and has no checksum option. It keeps the archive in the local Maven repository under `com/github/eirslett/node/` and downloads only when that file is missing, so it unpacks and runs whatever file is there. A maven-antrun-plugin step runs before frontend-maven-plugin, in the same phase. It names the archive the way frontend-maven-plugin 2.0.2 does, downloads it into that path if it is missing, and fails the build unless its SHA-256 matches the value in `package/pom.xml` for the build machine's platform. The values come from Node's `SHASUMS256.txt` for v24.21.0, after checking that file's signature against Node's release keys. A platform without a value fails, and so does Alpine, where frontend-maven-plugin would fetch an unofficial musl build.
+
+On Linux x64 (2026-12-16), the archive this machine had cached matched. With a wrong pinned value, the build stopped at the check and Node was not unpacked. With an empty local repository and `-C`, the step downloaded the archive, the check passed, frontend-maven-plugin unpacked that file without downloading anything itself, and all 733 Maven downloads came from Central. The build with the cached archive and the one from the empty repository each made a zip identical to the one built before the change. The macOS and Windows file names follow frontend-maven-plugin's source and were not measured. The step assumes Maven's default local repository layout. With another layout it would check a path frontend-maven-plugin does not read (read from the code, not measured).
+
+frontend-maven-plugin moved from 1.15.1 to 2.0.2 in the same change. Its 2.0 releases unpack the archive with commons-compress 1.28.0 instead of 1.21, which two advisories affect (GHSA-4265-ccf5-phj5 and GHSA-4g9r-vxhx-9pgx, both fixed in 1.26.0).
+
 ## Diffs
 
 The diff breaks a channel into components (scripts, connector settings, filter and transformer steps, plugin properties) and compares each one. Steps are compared by position: inserting a step at the top shows every later step as changed. When a group's steps are all the same and only their order changed, the group is labelled "(steps reordered)". The raw XML diff is always exact.
@@ -124,4 +136,4 @@ A clean `mvn clean package` prints three warnings, all expected:
 
 - `JAR will be empty - no content was marked for inclusion!` The `package` module only assembles the zip; the jar it also produces is empty and unused.
 - `Parameter 'finalName' is read-only, must not be used in configuration`, from the assembly plugin in the `package` module. It names the zip and works.
-- npm's `install-scripts` notice about `esbuild` (`postinstall: node install.js`). esbuild's install script checks that its binary for the build machine is in place.
+- npm's `install-scripts` notice about `esbuild` (`postinstall: node install.js`). esbuild's install script checks that its binary for the build machine is in place. Since frontend-maven-plugin 2.0.2, the notice's lines start with `[ERROR] npm warn install-scripts` instead of `[INFO]`; the build still succeeds.

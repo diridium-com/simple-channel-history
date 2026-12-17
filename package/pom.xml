@@ -20,6 +20,18 @@
     <properties>
         <versionNumber>${project.version}</versionNumber>
         <packageName>simple-channel-history</packageName>
+
+        <!-- The Node.js that builds the web administrator bundle, and the SHA-256 of its archive for each platform
+             the build runs on, copied from https://nodejs.org/dist/v24.21.0/SHASUMS256.txt after checking that
+             file's signature against Node's release keys (github.com/nodejs/release-keys), 2026-12-16. A new Node
+             version changes the version and all six hashes together. -->
+        <node.version>24.21.0</node.version>
+        <node.sha256.linux-x64>6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff</node.sha256.linux-x64>
+        <node.sha256.linux-arm64>724282c3b43aec998aa9527380465b45d229e021b58035f5f4f63095eabfe5d5</node.sha256.linux-arm64>
+        <node.sha256.darwin-x64>1462cb3b3046b815cf8ea436d3da450ec1a9f11dac7e5a46b0ada5305d7e8097</node.sha256.darwin-x64>
+        <node.sha256.darwin-arm64>bed7eea5325e1108f32ce5228ddd6a5f0f08a499ee42aa7442aea583702f6057</node.sha256.darwin-arm64>
+        <node.sha256.win-x64>158f7685b44de51f6c0df1d153526cbcd3e1bc739a8dfc607721cef75de9e541</node.sha256.win-x64>
+        <node.sha256.win-arm64>8779b1bde1d39f8d420e3b57aa657b39891af434d3de44a919044cec06785921</node.sha256.win-arm64>
     </properties>
 
     <dependencies>
@@ -42,22 +54,104 @@
 
     <build>
         <plugins>
+            <!-- Checks the Node.js archive before frontend-maven-plugin unpacks it: fetches it into that plugin's
+                 cache path in the local repository when it is missing, and fails the build unless it matches the
+                 pinned SHA-256. Declared first, so it runs before that plugin in the same phase. The file name
+                 follows frontend-maven-plugin 2.0.2's rules (Platform, NodeInstaller, RepositoryCacheResolver in its
+                 sources). A platform with no pinned hash fails, Alpine included. Why: docs/design-notes.md,
+                 "Checked downloads". -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.2.0</version>
+                <executions>
+                    <execution>
+                        <id>check-node-archive</id>
+                        <phase>generate-resources</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <condition property="node.classifier" value="linux-x64">
+                                    <and><os name="Linux"/><os arch="amd64"/></and>
+                                </condition>
+                                <condition property="node.classifier" value="linux-arm64">
+                                    <and><os name="Linux"/><os arch="aarch64"/></and>
+                                </condition>
+                                <condition property="node.classifier" value="darwin-x64">
+                                    <and><os family="mac"/><os arch="x86_64"/></and>
+                                </condition>
+                                <condition property="node.classifier" value="darwin-arm64">
+                                    <and><os family="mac"/><os arch="aarch64"/></and>
+                                </condition>
+                                <condition property="node.classifier" value="win-x64">
+                                    <and><os family="windows"/><os arch="amd64"/></and>
+                                </condition>
+                                <condition property="node.classifier" value="win-arm64">
+                                    <and><os family="windows"/><os arch="aarch64"/></and>
+                                </condition>
+                                <fail message="No pinned Node.js checksum for this platform (os.name ${os.name}, os.arch ${os.arch}). Add its SHA-256 from Node's signed SHASUMS256.txt to package/pom.xml.">
+                                    <condition>
+                                        <or>
+                                            <not><isset property="node.classifier"/></not>
+                                            <available file="/etc/alpine-release"/>
+                                        </or>
+                                    </condition>
+                                </fail>
+                                <condition property="node.sha256" value="${node.sha256.linux-x64}">
+                                    <equals arg1="${node.classifier}" arg2="linux-x64"/>
+                                </condition>
+                                <condition property="node.sha256" value="${node.sha256.linux-arm64}">
+                                    <equals arg1="${node.classifier}" arg2="linux-arm64"/>
+                                </condition>
+                                <condition property="node.sha256" value="${node.sha256.darwin-x64}">
+                                    <equals arg1="${node.classifier}" arg2="darwin-x64"/>
+                                </condition>
+                                <condition property="node.sha256" value="${node.sha256.darwin-arm64}">
+                                    <equals arg1="${node.classifier}" arg2="darwin-arm64"/>
+                                </condition>
+                                <condition property="node.sha256" value="${node.sha256.win-x64}">
+                                    <equals arg1="${node.classifier}" arg2="win-x64"/>
+                                </condition>
+                                <condition property="node.sha256" value="${node.sha256.win-arm64}">
+                                    <equals arg1="${node.classifier}" arg2="win-arm64"/>
+                                </condition>
+                                <condition property="node.ext" value="zip" else="tar.gz">
+                                    <os family="windows"/>
+                                </condition>
+                                <property name="node.cache.file" location="${settings.localRepository}/com/github/eirslett/node/${node.version}/node-${node.version}-${node.classifier}.${node.ext}"/>
+                                <dirname property="node.cache.dir" file="${node.cache.file}"/>
+                                <mkdir dir="${node.cache.dir}"/>
+                                <get src="https://nodejs.org/dist/v${node.version}/node-v${node.version}-${node.classifier}.${node.ext}" dest="${node.cache.file}" skipexisting="true"/>
+                                <checksum file="${node.cache.file}" algorithm="SHA-256" property="node.cache.sha256"/>
+                                <fail message="${node.cache.file} has SHA-256 ${node.cache.sha256}, but package/pom.xml pins ${node.sha256}, from Node's signed SHASUMS256.txt. Do not build with it. If it is a partial download, delete it and build again.">
+                                    <condition>
+                                        <not><equals arg1="${node.cache.sha256}" arg2="${node.sha256}" casesensitive="false"/></not>
+                                    </condition>
+                                </fail>
+                                <echo level="info" message="Node.js archive matches the pinned SHA-256: ${node.cache.file}"/>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- Build the web administrator UI bundle (../webadmin/web/plugin.jsx ->
                  plugin.js) before it is packed into the extension zip by the assembly. -->
             <plugin>
                 <groupId>com.github.eirslett</groupId>
                 <artifactId>frontend-maven-plugin</artifactId>
-                <version>1.15.1</version>
+                <version>2.0.2</version>
                 <configuration>
                     <workingDirectory>../webadmin</workingDirectory>
                     <installDirectory>${project.build.directory}</installDirectory>
                 </configuration>
                 <executions>
+                    <!-- Unpacks the archive the check-node-archive step above has just verified in the local
+                         repository; with that file present, the plugin downloads nothing. -->
                     <execution>
                         <id>install-node-and-npm</id>
                         <phase>generate-resources</phase>
                         <goals><goal>install-node-and-npm</goal></goals>
-                        <configuration><nodeVersion>v24.21.0</nodeVersion></configuration>
+                        <configuration><nodeVersion>v${node.version}</nodeVersion></configuration>
                     </execution>
                     <execution>
                         <id>npm-ci</id>

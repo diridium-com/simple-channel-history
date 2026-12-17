@@ -50,7 +50,7 @@ Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping
 
 ## Building
 
-Requires Java 17+ and OIE libraries in your Maven repository (local or remote).
+Requires Java 17+ and OIE libraries in your Maven repository (local or remote). The build also downloads Node.js v24.21.0 from nodejs.org, once, into your local Maven repository, to build the web administrator bundle. It fails unless that archive matches the SHA-256 pinned in `package/pom.xml` for your platform (Linux, macOS or Windows, on x64 or arm64).
 
 ```bash
 ./scripts/install-engine-jars.sh
