@@ -46,7 +46,7 @@ The diff uses the web admin's Monaco-backed side-by-side viewer; decomposition, 
 - SQL Server
 - Derby
 
-Known issue: with a large history, Derby is much slower than PostgreSQL. Keeping the newest 10 revisions of 100 channels with 2,048 revisions each took far longer on Derby than on PostgreSQL. Channel saves wait while a prune runs, whatever the database, since the prune takes the engine's own lock. On Derby, the channel lists and history views could still be opened during that prune, but loaded slowly. A smaller history, such as one channel with 2,001 rows, is fine on Derby. With a history that large, use another database or expect to wait.
+Known issue: pruning a large history is slow on SQL Server, MySQL and Derby, and slowest on SQL Server. PostgreSQL and Oracle are much faster. For example, a prune of 100 channels with 512 revisions each and about 66,700 characters of XML per revision, keeping the newest 10 revisions, completes on every database but takes much longer on those three. On SQL Server, most of that time is SQL Server deleting the stored XML. While a prune runs, channel saves wait on every database until it finishes, because the prune keeps the engine lock each save needs. In a separate Derby run of 100 channels with 2,048 revisions each, the channel lists and history views still opened during the prune, but slowly. With histories that large, prune a few channels at a time, or prune when nobody needs to save channels.
 
 ## Building
 
