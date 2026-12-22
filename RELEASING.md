@@ -26,7 +26,7 @@ Tag a commit on `main` whose CI run passed, the e2e jobs included. The release w
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-`.github/workflows/release.yml` builds and tests against the OIE release named by the POM's `mc.version` and stages a **draft** release holding the unsigned `simple-channel-history-X.Y.Z.zip` and its `.sha256` sidecar. CI never publishes it. It refuses a tag whose release is already published, so a re-run cannot put the unsigned zip over the signed one. The build and tests run in a job whose token can only read the repository; a second job, the only one that can write, downloads the zip and creates or updates the draft.
+`.github/workflows/release.yml` builds and tests against the OIE release named by the POM's `mc.version` and stages a **draft** release holding the unsigned `simple-channel-history-X.Y.Z.zip` and its `.sha256` sidecar. CI never publishes it. It refuses a tag whose release is already published. It does not refuse a tag whose release is still a draft (see the re-run warning in step 4). The build and tests run in a job whose token can only read the repository; a second job, the only one that can write, downloads the zip and creates or updates the draft.
 
 If the release workflow fails, or the draft turns out wrong before anyone publishes it, delete the draft and the tag and tag again. Nobody has an unpublished version, so it keeps its number:
 
@@ -41,7 +41,7 @@ A clone that already fetched the old tag keeps it, so on the signing machine fet
 
 ## 3. Build the signed zip
 
-Check out the tag on the machine with the YubiKey, and make sure the checkout is exactly the tag, with no local changes, so the signed zip is built from what CI tested:
+Check out the tag on the machine that will run the signing build. At Diridium that is the dev VM. The YubiKey is forwarded to it only for the length of the build, and the YubiKey's owner runs the build and types the PIN. Make sure the checkout is exactly the tag, with no local changes, so the signed zip is built from what CI tested:
 
 ```bash
 git fetch --tags --force && git checkout vX.Y.Z
